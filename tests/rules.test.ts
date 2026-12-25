@@ -16,28 +16,29 @@ test('chains release waiting groups and win', () => {
   expect(paws(second.state)).toBe(3);
 });
 
-test('sixth group uses the tail, seventh loses', () => {
+test('fourth group uses the tail, fifth loses', () => {
   const { town, columns } = sevenBlue();
-  const six = play(town, newGame(town, columns), [0, 0, 0, 0, 0, 0]);
-  expect(six.waiting.map((g) => g.slot)).toEqual([0, 1, 2, 3, 4, 5]);
-  expect(six.usedTail).toBe(true);
-  expect(six.status).toBe('playing');
-  const seventh = tap(town, six, 0);
-  expect(seventh.state.status).toBe('lost');
-  expect(seventh.events.at(-1)).toEqual({ type: 'lose' });
-  expect(paws(seventh.state)).toBe(0);
+  const four = play(town, newGame(town, columns), [0, 0, 0, 0]);
+  expect(four.waiting.map((g) => g.slot)).toEqual([0, 1, 2, 3]);
+  expect(four.usedTail).toBe(true);
+  expect(four.status).toBe('playing');
+  const fifth = tap(town, four, 0);
+  expect(fifth.state.status).toBe('lost');
+  expect(fifth.events.at(-1)).toEqual({ type: 'lose' });
+  expect(paws(fifth.state)).toBe(0);
 });
 
 test('can recover from a full tail', () => {
   const { town, columns } = sevenBlue();
-  const end = play(town, newGame(town, columns), [0, 0, 0, 0, 0, 0, 1, 0]);
+  const end = play(town, newGame(town, columns), [0, 0, 0, 0, 1, 0, 0, 0]);
   expect(end.status).toBe('won');
   expect(paws(end)).toBe(1);
 });
 
-test('four waiting groups without the tail earn two paws', () => {
+test('three waiting groups without the tail earn two paws, and two earn three', () => {
   const { town, columns } = sevenBlue();
-  expect(paws(play(town, newGame(town, columns), [0, 0, 0, 0, 1, 0, 0, 0]))).toBe(2);
+  expect(paws(play(town, newGame(town, columns), [0, 0, 0, 1, 0, 0, 0, 0]))).toBe(2);
+  expect(paws(play(town, newGame(town, columns), [0, 0, 1, 0, 0, 0, 0, 0]))).toBe(3);
 });
 
 test('empty columns and finished towns ignore taps', () => {

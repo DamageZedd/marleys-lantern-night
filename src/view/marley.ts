@@ -1,15 +1,14 @@
-import { Color, Euler, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, Quaternion, SphereGeometry, Vector3 } from 'three';
+import { Color, Euler, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, Quaternion, SphereGeometry, Vector3 } from 'three';
 import { JAR_X, JAR_Z } from './jarsView.ts';
-import { copy } from './models.ts';
-import type { ModelName, Models, Person } from './models.ts';
+import type { Actor } from './models.ts';
+import { Route } from './route.ts';
 import type { Stage } from './stage.ts';
 import { glowTexture } from './symbols.ts';
 
-export type Mood = 'idle' | 'knock' | 'worried' | 'wow' | 'pet' | 'yawn' | 'happy';
+export type Mood = 'idle' | 'worried' | 'wow' | 'pet' | 'yawn' | 'happy';
 
-export const KNOCK_MS = 350;
 /** Moods that end by themselves. */
-const LASTS: Partial<Record<Mood, number>> = { knock: KNOCK_MS, wow: 1500, pet: 1200 };
+const LASTS: Partial<Record<Mood, number>> = { wow: 1500, pet: 1200 };
 const HOLDS: Mood[] = ['yawn', 'happy'];
 
 /** Decides the next mood. `rest` is the mood to fall back to: idle, or worried while the tail is full. */
@@ -27,15 +26,16 @@ const SCALE = 10.5;
 const ROUGHNESS: Record<string, number> = { K_skin: 0.62, K_hair: 0.5, K_eye: 0.08, K_gloss: 0.25, K_cloth: 0.92 };
 const ease = (t: number): number => t * t * (3 - 2 * t);
 
-const HOME = new Vector3(3.75, 0, -3.75);
-const FACE_JARS = -0.42;
-const POSES: Record<'sit' | 'alert' | 'sleep', { model: ModelName; height: number; turn: number }> = {
-  sit: { model: 'marley', height: 5.1, turn: FACE_JARS },
-  alert: { model: 'marley_alert', height: 4.6, turn: 0.1 },
-  sleep: { model: 'marley_sleep', height: 3.1, turn: -0.1 },
-};
-/** Fireflies sit along the raised tail. Given as shares of the alert model's width and height. */
-const TAIL: [number, number][] = [[-0.45, 0.97], [-0.42, 0.8], [-0.36, 0.64], [-0.38, 0.88], [-0.4, 0.72], [-0.3, 0.55]];
+const HOME = { x: 3.75, z: -3.75 };
+const FACE_JARS = -0.36;
+/** One unit of Marley's model, in the scene. A little smaller near the jars, where the camera is closest. */
+const CAT_SCALE = 3.35;
+/** Where Marley stands to swat each jar: behind it and to its left. */
+const BESIDE = JAR_X.map((x) => ({ x: Math.max(-3.75, x - 1.05), z: JAR_Z - 2.15 }));
+/** Fireflies sit on the last bones of the tail. */
+/** How far a lid turns to close, around its own bone. */
+const LID_SHUT = 1.05;
+const PERCHES: [string, number][] = [['tail5', 0.13], ['tail4', 0.05], ['tail3', 0.02], ['tail5', 0.03], ['tail4', 0.12], ['tail3', 0.1]];
 
 /** Kaitlyn and Marley at the table, as real 3D models. */
 export class Cast {
@@ -43,13 +43,17 @@ export class Cast {
   private elapsed = 0;
   private rest: 'idle' | 'worried' = 'idle';
   private request: Mood | null = null;
-  private column = 0;
   private time = 0;
-  private pop = 1;
-  private marley = new Group();
-  private poses = new Map<string, Mesh>();
-  private pose = '';
-  private kaitlyn: Person;
+  private marley: Actor;
+  private route = new Route(HOME, { x: 4.7, z: 3.4 }, BESIDE, FACE_JARS);
+  private weights = new Map<string, number>([['sit', 1]]);
+  private yaw = FACE_JARS;
+  private sum = new Quaternion();
+  private lift = new Vector3();
+  /** Marley steps toward the middle to stay in view while standing side-on. */
+  private aside = 0;
+  private contact: Mesh<PlaneGeometry, MeshBasicMaterial>;
+  private kaitlyn: Actor;
   /** How strongly each face and each pose shows, from 0 to 1. */
   private faces: Record<Face, number> = { smile: 1, wow: 0, worry: 0 };
   private stance = { clap: 0, worry: 0 };
@@ -58,24 +62,29 @@ export class Cast {
   private extra = new Quaternion();
   private angles = new Euler();
   private gaze = 0;
+  private catBlink = 2600;
 
-  constructor(stage: Stage, models: Models, kaitlyn: Person) {
+  constructor(stage: Stage, marley: Actor, kaitlyn: Actor) {
     this.kaitlyn = kaitlyn;
-    for (const [name, p] of Object.entries(POSES)) {
-      const mesh = copy(models[p.model], p.height, true);
-      mesh.rotation.y = p.turn;
-      mesh.visible = false;
-      // Black fur needs a soft edge of light to stand out at night.
-      rimLight(mesh.material, '#93a4e8', 0.22);
-      this.poses.set(name, mesh);
-      this.marley.add(mesh);
+    this.marley = marley;
+    for (const mesh of marley.meshes) {
+      mesh.frustumCulled = false;
+      mesh.castShadow = mesh.receiveShadow = true;
+      const look = mesh.material as MeshStandardMaterial;
+      // Drawn after the wires of the village, which show through everything drawn before them.
+      look.transparent = true;
+      mesh.renderOrder = 8;
+      look.metalness = 0;
+      look.roughness = look.name === 'M_eye' ? 0.06 : 0.5;
+      look.envMapIntensity = look.name === 'M_eye' ? 2.4 : 1.1;
+      // Black fur needs a soft edge of light to stand out at night, and eyes that shine a little.
+      if (look.name === 'M_eye') glowSoftly(look, '#ffffff', 0, 0.4);
+      else glowSoftly(look, '#8fa2ea', 1.6, 0.5);
     }
-    this.marley.position.copy(HOME);
-    // A soft shadow where Marley touches the table.
-    const contact = new Mesh(new PlaneGeometry(4.6, 3.8).rotateX(-Math.PI / 2), new MeshBasicMaterial({ map: glowTexture(), color: '#140703', transparent: true, depthWrite: false }));
-    contact.position.y = 0.02;
-    this.marley.add(contact);
-    stage.scene.add(this.marley);
+    const contact = new Mesh(new PlaneGeometry(1.5, 1.9).rotateX(-Math.PI / 2), new MeshBasicMaterial({ map: glowTexture(), color: '#140703', transparent: true, depthWrite: false }));
+    contact.position.y = 0.006;
+    this.contact = contact;
+    stage.scene.add(marley.root, contact);
 
     // The table top is level with the middle of her body. She sits on a chair behind it.
     kaitlyn.root.scale.setScalar(SCALE);
@@ -100,19 +109,23 @@ export class Cast {
     }
     stage.scene.add(kaitlyn.root);
 
-    for (const [who, x, y, z, r] of [['marley', 3.75, 2, -3.6, 1.9], ['kaitlyn', -2.65, 3, -5.6, 2.6]] as const) {
+    for (const [who, x, y, z, r] of [['marley', 3.75, 2, -3.6, 1.8], ['kaitlyn', -2.65, 3, -5.6, 2.6]] as const) {
       const ball = new Mesh(new SphereGeometry(r, 10, 8), new MeshBasicMaterial());
       ball.position.set(x, y, z);
       ball.visible = false;
       stage.scene.add(ball);
       stage.addTarget(ball, who);
     }
-    this.setPose('sit');
   }
 
-  ask(mood: Mood, column = 0): void {
+  ask(mood: Mood): void {
     this.request = mood;
-    this.column = column;
+  }
+
+  /** Sends Marley to a jar. Returns how long until it is knocked over. */
+  knock(column: number): number {
+    if (this.mood !== 'worried') this.request = 'idle';
+    return this.route.knock(column, this.time);
   }
 
   setTailFull(full: boolean): void {
@@ -121,12 +134,12 @@ export class Cast {
 
   /** Where firefly `i` sits on Marley's tail. */
   tail(i: number, target: Vector3): Vector3 {
-    const mesh = this.poses.get('alert')!;
-    const box = mesh.geometry.boundingBox!;
-    const [u, v] = TAIL[i % TAIL.length];
-    target.set(u * (box.max.x - box.min.x), v * (box.max.y - box.min.y) + 0.06, 0.12);
-    mesh.updateWorldMatrix(true, false);
-    return target.applyMatrix4(mesh.matrixWorld);
+    const [bone, along] = PERCHES[i % PERCHES.length];
+    const b = this.marley.bones.get(bone)!;
+    b.updateWorldMatrix(true, false);
+    target.set(0, along, 0).applyMatrix4(b.matrixWorld);
+    target.y += 0.12;
+    return target;
   }
 
   update(dtMs: number): void {
@@ -144,36 +157,88 @@ export class Cast {
   }
 
   private moveMarley(dt: number): void {
-    const { mood, time } = this;
-    this.setPose(mood === 'worried' ? 'alert' : mood === 'yawn' ? 'sleep' : 'sit');
-    this.pop = Math.min(1, this.pop + dt / 260);
-    const squash = Math.sin(this.pop * Math.PI) * 0.12;
-    const breath = Math.sin(time / 800) * 0.008;
-    this.marley.scale.set(1 + squash * 0.6 - breath * 0.4, 1 - squash + breath, 1 + squash * 0.6);
-    this.marley.position.copy(HOME);
-    this.marley.rotation.set(0, 0, 0);
-    if (mood === 'knock') {
-      // Marley pounces beside the jar, swats it, and springs back.
-      const t = this.elapsed / KNOCK_MS;
-      const go = t < 0.42 ? (t / 0.42) ** 0.7 : 1 - ((t - 0.42) / 0.58) ** 1.6;
-      const x = JAR_X[this.column] - 2.1;
-      this.marley.position.x += (x - HOME.x) * go;
-      this.marley.position.z += (JAR_Z - 1.4 - HOME.z) * go;
-      this.marley.position.y = Math.sin(Math.min(1, t / 0.84) * Math.PI * (t < 0.42 ? 1 : 1)) * 1.7;
-      this.marley.rotation.y = 0.9 * go;
-      this.marley.rotation.z = -0.3 * go;
-      this.marley.scale.multiplyScalar(1 - 0.38 * go);
+    const { mood, time, weights } = this;
+    const moment = this.route.at(time);
+    const goal = new Map<string, number>();
+    let { height, heading } = moment;
+    if (moment.kind === 'leap') {
+      // Crouch, spring, stretch out, and land on the front paws first.
+      const t = moment.progress;
+      const crouch = Math.max(0, 1 - Math.abs(t - 0.08) / 0.13);
+      const land = Math.max(0, 1 - Math.abs(t - 0.88) / 0.15);
+      goal.set('crouch', crouch).set('land', land).set('leap', Math.max(0, 1 - crouch - land));
+    } else if (moment.kind === 'walk') {
+      const step = (moment.walked / 0.62) % 4;
+      const whole = Math.floor(step);
+      goal.set(`walk${whole}`, 1 - (step - whole)).set(`walk${(whole + 1) % 4}`, step - whole);
+      height += Math.abs(Math.sin(step * Math.PI)) * 0.03;
+    } else if (moment.kind === 'swat') {
+      goal.set('swat', 1);
     } else if (mood === 'worried') {
-      this.marley.position.x += Math.sin(time / 45) * 0.018 - 0.75;
-    } else if (mood === 'happy' || mood === 'wow') {
-      this.marley.position.y = Math.abs(Math.sin(this.elapsed / 210)) * 0.55 * Math.max(0, 1 - this.elapsed / 2600);
-    } else if (mood === 'pet') {
-      this.marley.rotation.z = Math.sin(this.elapsed / 130) * 0.05;
-    } else {
-      // Marley looks around now and then.
-      this.gaze += ((Math.sin(time / 2700) > 0.55 ? 0.3 : 0) - this.gaze) * Math.min(1, dt / 350);
-      this.marley.rotation.y = this.gaze;
+      goal.set('worried', 1);
+      heading = 1.15;
+      this.route.goHome(time);
+    } else if (mood === 'yawn') goal.set('sleep', 1);
+    else goal.set('sit', 1);
+
+    // Poses melt into each other. Fast moves melt faster.
+    const melt = 1 - Math.exp(-dt / (moment.kind === 'rest' ? 130 : moment.kind === 'walk' ? 70 : 32));
+    for (const name of new Set([...weights.keys(), ...goal.keys()])) {
+      const w = (weights.get(name) ?? 0) + ((goal.get(name) ?? 0) - (weights.get(name) ?? 0)) * melt;
+      if (w < 0.002) weights.delete(name);
+      else weights.set(name, w);
     }
+    const { bones, poses, lifts, root } = this.marley;
+    for (const [name, bone] of bones) {
+      let total = 0;
+      for (const [pose, w] of weights) {
+        const turn = poses[pose].get(name);
+        if (!turn) continue;
+        total += w;
+        if (total === w) this.sum.copy(turn);
+        else this.sum.slerp(turn, w / total);
+      }
+      if (total > 0) bone.quaternion.copy(this.sum);
+    }
+    this.lift.set(0, 0, 0);
+    let all = 0;
+    for (const [pose, w] of weights) {
+      this.lift.addScaledVector(lifts[pose], w);
+      all += w;
+    }
+    bones.get('hips')!.position.copy(this.lift.divideScalar(all || 1));
+
+    // Small signs of life on top of the poses.
+    const lean = (name: string, x: number, y: number, z: number): void => {
+      bones.get(name)?.quaternion.multiply(this.extra.setFromEuler(this.angles.set(x, y, z)));
+    };
+    const still = moment.kind === 'rest' ? 1 : 0;
+    const quick = mood === 'happy' ? 2.2 : 1;
+    for (let i = 1; i < 6; i++) lean(`tail${i}`, 0, 0, Math.sin((time / 620) * quick - i * 0.55) * 0.09 * (mood === 'worried' ? 0.35 : 1));
+    lean('chest', Math.sin(time / 850) * 0.014, 0, 0);
+    this.gaze += ((still && mood === 'idle' && Math.sin(time / 2700) > 0.4 ? 0.45 : 0) - this.gaze) * Math.min(1, dt / 300);
+    if (mood !== 'worried') lean('head', mood === 'pet' ? Math.sin(this.elapsed / 150) * 0.1 : 0, this.gaze, mood === 'pet' ? Math.sin(this.elapsed / 210) * 0.16 : 0);
+    const flick = Math.max(0, Math.sin(time / 1900) - 0.985) * 30;
+    lean('earL', 0, 0, flick * Math.sin(time / 28));
+    this.catBlink -= dt;
+    if (this.catBlink < -190) this.catBlink = 2300 + ((time * 11) % 3100);
+    const shut = mood === 'yawn' ? 0 : mood === 'pet' ? 0.75 : this.catBlink < 0 ? Math.sin((-this.catBlink / 190) * Math.PI) : 0;
+    for (const lid of ['lidL', 'lidR']) lean(lid, shut * LID_SHUT, 0, 0);
+
+    if (moment.kind === 'rest' && (mood === 'happy' || mood === 'wow')) height = Math.abs(Math.sin(this.elapsed / 210)) * 0.55 * Math.max(0, 1 - this.elapsed / 2600);
+    const turnBy = Math.atan2(Math.sin(heading - this.yaw), Math.cos(heading - this.yaw));
+    this.yaw += turnBy * (1 - Math.exp(-dt / (moment.kind === 'rest' ? 160 : 55)));
+    const near = Math.min(1, Math.max(0, (moment.position.z + 2) / 9));
+    const size = CAT_SCALE * (1 - 0.16 * near);
+    root.scale.setScalar(size);
+    root.rotation.y = this.yaw;
+    const shiver = mood === 'worried' && still ? Math.sin(time / 45) * 0.018 : 0;
+    this.aside += ((mood === 'worried' && still ? -1.15 : 0) - this.aside) * (1 - Math.exp(-dt / 170));
+    root.position.set(moment.position.x + this.aside + shiver, height, moment.position.z);
+    this.contact.position.set(moment.position.x + this.aside, 0.02, moment.position.z);
+    this.contact.rotation.y = this.yaw;
+    this.contact.scale.setScalar(size * (1 + height * 0.12));
+    this.contact.material.opacity = 1 / (1 + height * 1.4);
   }
 
   private moveKaitlyn(dt: number): void {
@@ -217,13 +282,6 @@ export class Cast {
     for (const eye of ['eyeL', 'eyeR']) lean(eye, -down, 0, look * 0.12);
     this.kaitlyn.root.position.y = -1.05 * SCALE + (mood === 'happy' ? Math.abs(Math.sin(this.elapsed / 190)) * 0.25 * Math.max(0, 1 - this.elapsed / 3000) : 0);
   }
-
-  private setPose(name: string): void {
-    if (name === this.pose) return;
-    this.pose = name;
-    this.pop = 0;
-    for (const [key, mesh] of this.poses) mesh.visible = key === name;
-  }
 }
 
 /** Skin and hair let some light through, so they never go flat black in shadow and get a warm edge. */
@@ -238,16 +296,4 @@ function glowSoftly(look: MeshStandardMaterial, edge: string, strength: number, 
     );
   };
   look.customProgramCacheKey = () => `soft${edge}${strength}${own}`;
-}
-
-/** Adds a soft colored edge, as if lit from behind. */
-function rimLight(look: MeshStandardMaterial, color: string, strength: number): void {
-  const c = new Color(color).multiplyScalar(strength);
-  look.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <opaque_fragment>',
-      `outgoingLight += vec3(${c.r.toFixed(3)}, ${c.g.toFixed(3)}, ${c.b.toFixed(3)}) * pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 2.6);
-       #include <opaque_fragment>`,
-    );
-  };
 }

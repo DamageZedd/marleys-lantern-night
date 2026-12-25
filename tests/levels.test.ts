@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { level, preview, shape, targets } from '../src/game/levels.ts';
+import { level, onScreen, preview, shape, targets } from '../src/game/levels.ts';
 import { carefulPick, randomPick, solve, winRate } from '../src/game/players.ts';
 import { newGame, paws, tap } from '../src/game/rules.ts';
 import { makeVillage } from '../src/game/village.ts';
@@ -29,14 +29,28 @@ test('levels grow: more colors, more lanterns, bigger towns', () => {
     expect(b.cells).toBeGreaterThanOrEqual(a.cells);
   }
   expect(shape(1).colors).toBe(1);
-  expect(shape(15).colors).toBe(5);
+  expect(shape(3).colors).toBe(3);
+  expect(shape(10).colors).toBe(5);
 });
 
 test('levels are meant to get harder without end', () => {
   for (let n = 5; n <= 200; n++) {
     expect(targets(n).random[1]).toBeLessThanOrEqual(targets(n - 1).random[1]);
-    expect(targets(n).careful).toBeLessThanOrEqual(targets(n - 1).careful);
+    expect(targets(n).careful[0]).toBeLessThanOrEqual(targets(n - 1).careful[0]);
   }
+});
+
+test.each([
+  [3, 0.75],
+  [5, 0.5],
+  [8, 0.35],
+  [12, 0.22],
+  [20, 0.12],
+  [40, 0.08],
+  [100, 0.08],
+])('random tapping rarely wins level %i', (n, most) => {
+  const { town, columns } = level(n);
+  expect(winRate(town, columns, randomPick, 400, 11)).toBeLessThanOrEqual(most);
 });
 
 test('measured difficulty really rises as levels go by', () => {
@@ -67,6 +81,29 @@ test('a preview shows exactly the lanterns a tap would light, and changes nothin
   expect(state).toEqual(before);
 });
 
+test('links between lanterns are easy to read: they never cross and never pass over another lantern', () => {
+  for (const n of [1, 4, 8, 13, 24, 45, 120]) {
+    const { town, village } = level(n);
+    const at = town.spots.map(onScreen);
+    const start = onScreen(village.start);
+    const links = town.spots.flatMap((s) => s.neighbors.filter((m) => m > s.id).map((m) => [at[s.id], at[m]] as const));
+    links.push(...town.lampNeighbors.map((m) => [start, at[m]] as const));
+    const side = (a: number[], b: number[], c: number[]): number => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+    links.forEach(([a, b], i) => {
+      for (const [c, d] of links.slice(i + 1)) {
+        if ([a, b].includes(c) || [a, b].includes(d)) continue;
+        expect(side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0, `level ${n}`).toBe(false);
+      }
+      for (const p of at) {
+        if (p === a || p === b) continue;
+        const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / ((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2)));
+        expect(Math.hypot(a[0] + t * (b[0] - a[0]) - p[0], a[1] + t * (b[1] - a[1]) - p[1]), `level ${n}`).toBeGreaterThan(0.3);
+      }
+    });
+    for (let i = 0; i < at.length; i++) for (let j = 0; j < i; j++) expect(Math.hypot(at[i][0] - at[j][0], at[i][1] - at[j][1]), `level ${n}`).toBeGreaterThanOrEqual(0.8);
+  }
+});
+
 describe.each([1, 2, 3, 4, 5, 7, 9, 12, 15, 18, 22, 27, 35, 50, 90, 200])('level %i', (n) => {
   const { town, columns, village } = level(n);
   test('is complete and spread out enough to tap and see', () => {
@@ -80,9 +117,9 @@ describe.each([1, 2, 3, 4, 5, 7, 9, 12, 15, 18, 22, 27, 35, 50, 90, 200])('level
       for (const b of town.spots) if (a.id < b.id) expect(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)).toBeGreaterThanOrEqual(0.7);
     }
   });
-  test('can earn three paws, and careful play wins most of the time', () => {
-    expect(solve(town, columns, 3, 20_000)).not.toBeNull();
-    expect(winRate(town, columns, carefulPick, 200, 3)).toBeGreaterThanOrEqual(0.55);
+  test('can earn three paws, and careful play often wins', () => {
+    expect(solve(town, columns, 2, 40_000)).not.toBeNull();
+    expect(winRate(town, columns, carefulPick, 200, 3)).toBeGreaterThanOrEqual(0.4);
   });
 });
 
@@ -97,6 +134,6 @@ test('a level is ready at once, however far the player gets', () => {
 
 test.each([601, 777, 5000])('level %i, past the prepared list, is still fair', (n) => {
   const { town, columns } = level(n);
-  expect(solve(town, columns, 3, 20_000)).not.toBeNull();
-  expect(winRate(town, columns, carefulPick, 200, 3)).toBeGreaterThanOrEqual(0.55);
+  expect(solve(town, columns, 2, 40_000)).not.toBeNull();
+  expect(winRate(town, columns, carefulPick, 200, 3)).toBeGreaterThanOrEqual(0.4);
 });

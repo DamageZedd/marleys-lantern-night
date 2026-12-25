@@ -1,5 +1,5 @@
-export const BRANCHES = 5;
-export const TAIL_SLOT = 5;
+export const BRANCHES = 3;
+export const TAIL_SLOT = BRANCHES;
 
 export type Color = 0 | 1 | 2 | 3 | 4 | 5;
 export type SpotKind = 'post' | 'house' | 'tree' | 'water';
@@ -30,7 +30,7 @@ export interface Jar {
 export interface Group {
   color: Color;
   count: number;
-  /** 0 to 4 are branches, TAIL_SLOT is Marley's tail. */
+  /** 0 to 2 are branches, TAIL_SLOT is Marley's tail. */
   slot: number;
 }
 

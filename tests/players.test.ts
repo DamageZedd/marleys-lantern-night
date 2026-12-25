@@ -42,7 +42,7 @@ test('the solver finds a winning order that keeps within the limit', () => {
 test('the solver reports when a town cannot be won', () => {
   const { town } = sevenBlue();
   const buried = [[...Array.from({ length: 7 }, () => ({ color: B, count: 1 })), { color: R, count: 1 }], [], []];
-  expect(solve(town, buried, 6)).toBeNull();
+  expect(solve(town, buried, 4)).toBeNull();
 });
 
 test('win rate runs from never to always', () => {

@@ -11,12 +11,12 @@ import {
   SRGBColorSpace,
   Texture,
   TextureLoader,
+  Vector3,
 } from 'three';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 export type ModelName =
-  | 'marley' | 'marley_alert' | 'marley_sleep'
   | 'cottage_a' | 'cottage_b' | 'bakery' | 'flowers' | 'inn' | 'clock' | 'windmill' | 'sails' | 'tree' | 'bush' | 'bridge' | 'lamp' | 'branch' | 'bug_far';
 
 export interface Model {
@@ -27,9 +27,9 @@ export interface Model {
 }
 
 const NAMES: ModelName[] = [
-  'marley', 'marley_alert', 'marley_sleep', 'cottage_a', 'cottage_b', 'bakery', 'flowers', 'inn', 'clock', 'windmill', 'sails', 'tree', 'bush', 'bridge', 'lamp', 'branch', 'bug_far',
+  'cottage_a', 'cottage_b', 'bakery', 'flowers', 'inn', 'clock', 'windmill', 'sails', 'tree', 'bush', 'bridge', 'lamp', 'branch', 'bug_far',
 ];
-const ROUGH: Partial<Record<ModelName, number>> = { marley: 0.55, marley_alert: 0.55, marley_sleep: 0.55, bug_far: 0.4 };
+const ROUGH: Partial<Record<ModelName, number>> = { bug_far: 0.4 };
 
 /** Reads the packed mesh format written by tools/pack.py. */
 async function readMesh(name: string): Promise<{ geometry: BufferGeometry; size: [number, number, number] }> {
@@ -61,21 +61,24 @@ async function readMesh(name: string): Promise<{ geometry: BufferGeometry; size:
 
 export type Models = Record<ModelName, Model>;
 
-/** Kaitlyn: a whole body with bones, faces to blend, and a few poses to move between. */
-export interface Person {
+/** Kaitlyn or Marley: a whole body with bones and poses to move between. Kaitlyn also has faces to blend. */
+export interface Actor {
   root: Object3D;
   meshes: Mesh[];
   bones: Map<string, Bone>;
   /** The turn of every bone in each pose. */
   poses: Record<string, Map<string, Quaternion>>;
+  /** How far the hips move in each pose. */
+  lifts: Record<string, Vector3>;
 }
 
-async function readPerson(file: string): Promise<Person> {
+/** `strandsOf` names the material that gets the fine strand pictures: hair or fur. */
+async function readActor(file: string, strandsOf: string, pictures: string): Promise<Actor> {
   const textures = new TextureLoader();
   const [{ scene, animations }, strands, strandsNormal] = await Promise.all([
     new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(file),
-    textures.loadAsync('models/hair_color.webp'),
-    textures.loadAsync('models/hair_normal.webp'),
+    textures.loadAsync(`models/${pictures}_color.webp`),
+    textures.loadAsync(`models/${pictures}_normal.webp`),
   ]);
   strands.colorSpace = SRGBColorSpace;
   for (const t of [strands, strandsNormal]) {
@@ -89,23 +92,26 @@ async function readPerson(file: string): Promise<Person> {
     if (o instanceof Mesh) {
       meshes.push(o);
       const look = o.material as MeshStandardMaterial;
-      if (look.name === 'K_hair') Object.assign(look, { map: strands, normalMap: strandsNormal });
+      if (look.name === strandsOf) Object.assign(look, { map: strands, normalMap: strandsNormal });
     }
     if (o instanceof Bone) bones.set(o.name, o);
   });
-  const poses: Person['poses'] = {};
+  const poses: Actor['poses'] = {};
+  const lifts: Actor['lifts'] = {};
   for (const clip of animations) {
     poses[clip.name] = new Map(
       clip.tracks.filter((t) => t.name.endsWith('.quaternion')).map((t) => [t.name.split('.')[0], new Quaternion().fromArray(t.values)]),
     );
+    const lift = clip.tracks.find((t) => t.name === 'hips.position');
+    lifts[clip.name] = lift ? new Vector3().fromArray(lift.values) : (bones.get('hips')?.position.clone() ?? new Vector3());
   }
-  return { root: scene, meshes, bones, poses };
+  return { root: scene, meshes, bones, poses, lifts };
 }
 
-export async function loadModels(progress: (done: number) => void): Promise<{ models: Models; kaitlyn: Person }> {
+export async function loadModels(progress: (done: number) => void): Promise<{ models: Models; kaitlyn: Actor; marley: Actor }> {
   const loader = new TextureLoader();
   let done = 0;
-  const total = NAMES.length + 1;
+  const total = NAMES.length + 2;
   const step = <T>(value: T): T => {
     progress(++done / total);
     return value;
@@ -117,7 +123,8 @@ export async function loadModels(progress: (done: number) => void): Promise<{ mo
     if (color) texture.colorSpace = SRGBColorSpace;
     return texture;
   };
-  const person = readPerson('models/kaitlyn.glb').then(step);
+  const kaitlyn = readActor('models/kaitlyn.glb', 'K_hair', 'hair').then(step);
+  const marley = readActor('models/marley.glb', 'M_fur', 'fur').then(step);
   const entries = await Promise.all(
     NAMES.map(async (name): Promise<[ModelName, Model]> => {
       const [{ geometry, size }, map, normalMap] = await Promise.all([readMesh(name), picture(`${name}_color`, true), picture(`${name}_normal`, false)]);
@@ -126,7 +133,7 @@ export async function loadModels(progress: (done: number) => void): Promise<{ mo
     }),
   );
   const models = Object.fromEntries(entries) as Models;
-  return { models, kaitlyn: await person };
+  return { models, kaitlyn: await kaitlyn, marley: await marley };
 }
 
 /** One copy of a model, scaled to a height. */

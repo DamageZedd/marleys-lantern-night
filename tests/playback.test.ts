@@ -126,3 +126,15 @@ test('a loss waits until the jar has been knocked over, even when nothing lands'
   run(1);
   expect(seen.map((s) => s.event.type)).toEqual(['pour', 'lose']);
 });
+
+test('nothing happens until Marley reaches the jar', () => {
+  const { seen, playback, run } = recorder();
+  playback.push([pour(), land(1)], 500);
+  run(499);
+  expect(seen).toEqual([]);
+  expect(playback.idle).toBe(false);
+  run(1);
+  expect(seen.map((s) => s.event.type)).toEqual(['pour']);
+  run(1550);
+  expect(seen.length).toBe(2);
+});

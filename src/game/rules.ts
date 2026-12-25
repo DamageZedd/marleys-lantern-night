@@ -101,6 +101,6 @@ export function tap(
 
 export function paws(state: GameState): 0 | 1 | 2 | 3 {
   if (state.status !== 'won') return 0;
-  if (state.peakWaiting <= 3) return 3;
+  if (state.peakWaiting <= 2) return 3;
   return state.usedTail ? 1 : 2;
 }

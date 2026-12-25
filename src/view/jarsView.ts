@@ -48,6 +48,8 @@ export class JarsView {
   private front: (JarModel | null)[] = [null, null, null];
   private next: (JarModel | null)[] = [null, null, null];
   private tipping: { model: JarModel; age: number }[] = [];
+  /** Jars that will be knocked over once Marley gets there. */
+  private coming: { column: number; wait: number }[] = [];
   private arriving = [1, 1, 1];
   private useful = [false, false, false];
   private held: number | null = null;
@@ -92,6 +94,7 @@ export class JarsView {
   setColumns(columns: Jar[][]): void {
     for (const { model } of this.tipping) this.discard(model);
     this.tipping = [];
+    this.coming = [];
     this.columns = columns.map((c) => [...c]);
     for (let i = 0; i < 3; i++) {
       for (const model of [this.front[i], this.next[i]]) if (model) this.discard(model);
@@ -102,7 +105,13 @@ export class JarsView {
     this.update(0);
   }
 
-  tip(column: number): void {
+  /** Knocks over the front jar of a column after `wait` milliseconds. */
+  tip(column: number, wait = 0): void {
+    if (wait > 0) this.coming.push({ column, wait });
+    else this.fall(column);
+  }
+
+  private fall(column: number): void {
     const model = this.front[column];
     if (!model) return;
     this.tipping.push({ model, age: 0 });
@@ -114,6 +123,9 @@ export class JarsView {
 
   update(dtMs: number): void {
     this.time += dtMs;
+    for (const c of this.coming) c.wait -= dtMs;
+    for (const c of this.coming.filter((c) => c.wait <= 0)) this.fall(c.column);
+    this.coming = this.coming.filter((c) => c.wait > 0);
     for (let i = 0; i < 3; i++) {
       this.arriving[i] = Math.min(1, this.arriving[i] + dtMs / ARRIVE_MS);
       const t = Math.max(0, this.arriving[i]);

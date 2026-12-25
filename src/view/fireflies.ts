@@ -23,8 +23,8 @@ import type { Models } from './models.ts';
 import type { Flight } from './playback.ts';
 import { countTexture, glowTexture, HEX } from './symbols.ts';
 
-/** The five branches lie in a row between the village and the jars. */
-export const SLOT_X = [-4, -2, 0, 2, 4];
+/** The branches lie in a row between the village and the jars. */
+export const SLOT_X = [-3.15, 0, 3.15];
 export const SLOT_Z = 6.25;
 const MAX_BUGS = 60;
 const MAX_GLOWS = 1500;
@@ -79,11 +79,11 @@ export class Fireflies {
   constructor(scene: Scene, models: Models, camera: Camera) {
     this.camera = camera;
     this.bugScale = 1 / models.bug_far.size[1];
-    const leafShape = new SphereGeometry(0.17, 12, 8).scale(1, 0.16, 0.5).translate(0.15, 0, 0);
+    const leafShape = new SphereGeometry(0.23, 12, 8).scale(1, 0.16, 0.5).translate(0.15, 0, 0);
     const leafLook = new MeshStandardMaterial({ color: '#6fae3a', roughness: 0.7 });
     for (let i = 0; i < BRANCHES; i++) {
       const branch = copy(models.branch, 0.62, true);
-      branch.scale.setScalar(1.92 / models.branch.size[0]);
+      branch.scale.setScalar(2.75 / models.branch.size[0]);
       branch.position.set(SLOT_X[i], 0.02, SLOT_Z);
       branch.rotation.y = -0.1;
       branch.material.emissive = new Color('#ff5a3c');
@@ -91,7 +91,7 @@ export class Fireflies {
       this.warning.push(branch.material);
       scene.add(branch);
       // Three leaves at the thin end, as on the reference sheet.
-      for (const [x, y, turn, tilt] of [[0.62, 0.3, 0.7, 0.75], [0.84, 0.3, -0.5, 0.6], [0.72, 0.06, -1.3, 0.1]]) {
+      for (const [x, y, turn, tilt] of [[0.89, 0.43, 0.7, 0.75], [1.2, 0.43, -0.5, 0.6], [1.03, 0.08, -1.3, 0.1]]) {
         const leaf = new Mesh(leafShape, leafLook);
         leaf.position.set(SLOT_X[i] + x, y, SLOT_Z + 0.06);
         leaf.rotation.set(0.5, turn, tilt);
@@ -194,7 +194,7 @@ export class Fireflies {
 
     // The branches blush red as they fill up.
     const full = this.waiting.filter((g) => g.slot < TAIL_SLOT).length;
-    const alarm = full >= 4 ? (full - 3) * 0.16 * (0.6 + 0.4 * Math.sin(this.time / 170)) : 0;
+    const alarm = full >= BRANCHES - 1 ? (full - BRANCHES + 2) * 0.16 * (0.6 + 0.4 * Math.sin(this.time / 170)) : 0;
     for (const look of this.warning) look.emissiveIntensity = alarm;
 
     for (const group of this.waiting) {
@@ -209,9 +209,9 @@ export class Fireflies {
       if (!tag.sprite.visible) return;
       tag.pop = Math.min(1, tag.pop + dt / 220);
       const size = 1 + Math.sin(tag.pop * Math.PI) * 0.35;
-      tag.sprite.scale.set(1.45 * size, 0.725 * size, 1);
+      tag.sprite.scale.set(1.65 * size, 0.825 * size, 1);
       if (slot === TAIL_SLOT) tag.sprite.position.copy(this.tail(0, this.p)).add(this.q.set(-0.9, 0.75, 0.4));
-      else tag.sprite.position.set(SLOT_X[slot], 0.12, SLOT_Z + 0.75);
+      else tag.sprite.position.set(SLOT_X[slot] - 0.2, 0.12, SLOT_Z + 0.75);
     });
     if (this.leaving.length > 0) {
       this.leaveAge += dt;
@@ -242,7 +242,7 @@ export class Fireflies {
     if (slot === TAIL_SLOT) return this.tail(i, target);
     const row = Math.min(3, of);
     const col = i % 3;
-    return target.set(SLOT_X[slot] + (col - (row - 1) / 2) * 0.5, 0.58 + Math.floor(i / 3) * 0.42, SLOT_Z + (i >= 3 ? -0.15 : 0.1));
+    return target.set(SLOT_X[slot] + (col - (row - 1) / 2) * 0.62, 0.74 + Math.floor(i / 3) * 0.45, SLOT_Z + (i >= 3 ? -0.15 : 0.1));
   }
 
   private fly(flight: Flight): void {

@@ -33,6 +33,11 @@ import { glowTexture, HEX, symbolTexture } from './symbols.ts';
 const REACH = 5.35;
 const TRAY_TOP = 1.05;
 const ORB = 0.3;
+const PICK_MS = 2200;
+const UP = new Vector3(0, 1, 0);
+const WIRE = new Color('#f3e6cf');
+const WIRE_LIT = new Color('#ffcf4a').multiplyScalar(1.5);
+const WIRE_CHOSEN = new Color('#ffffff').multiplyScalar(2);
 const WOOD = toLazy(() => toTexture(wood('#8a5530', '#3f2210', 3, 8), 1));
 const TINTS: Record<Season, string> = { spring: '#ffd9ee', summer: '#ffffff', autumn: '#ffb060', winter: '#dff0ff' };
 const ROOFS = ['#ffffff', '#ffd2b8', '#e9d8ff', '#cfe6ff'];
@@ -58,6 +63,17 @@ export class TownView {
   private wanted!: Float32Array;
   private flash!: Float32Array;
   private hint!: Float32Array;
+  /** Wires between lanterns that are next to each other. -1 stands for the lamp in the square. */
+  private links: [number, number][] = [];
+  private wires!: InstancedMesh;
+  /** A dark edge around each wire, so it shows on snow as well as on grass. */
+  private casings!: InstancedMesh;
+  private picked: number | null = null;
+  private pickedFor = 0;
+  private near = new Set<number>();
+  private along = new Vector3();
+  private wireTurn = new Quaternion();
+  private wireSize = new Vector3();
   private sails: Mesh[] = [];
   private houses: { mesh: Mesh<never, MeshStandardMaterial> | Mesh; look: MeshStandardMaterial; spots: number[]; awake: number }[] = [];
   private water: MeshStandardMaterial | null = null;
@@ -123,6 +139,13 @@ export class TownView {
     for (const id of spots) this.hint[id] = 1;
   }
 
+  /** Points out a lantern and everything it is linked to, for a moment. */
+  pick(spot: number | null): void {
+    this.picked = spot;
+    this.pickedFor = spot === null ? 0 : PICK_MS;
+    this.near = new Set(spot === null ? [] : [spot, ...this.level.town.spots[spot].neighbors]);
+  }
+
   setStrongSymbols(on: boolean): void {
     this.strong = on;
   }
@@ -139,6 +162,7 @@ export class TownView {
   reset(): void {
     for (const a of [this.lit, this.wanted, this.flash, this.hint]) a.fill(0);
     this.darkFor = 0;
+    this.pick(null);
     for (const h of this.houses) h.awake = 0;
   }
 
@@ -158,11 +182,16 @@ export class TownView {
       });
     }
     const { spots } = this.level.town;
+    this.pickedFor = Math.max(0, this.pickedFor - dt);
+    if (this.pickedFor === 0) this.picked = null;
     for (let i = 0; i < spots.length; i++) {
       this.lit[i] += (this.wanted[i] - this.lit[i]) * Math.min(1, dt / 120);
       this.flash[i] *= Math.exp(-dt / 230);
       this.place(i);
     }
+    this.links.forEach((link, i) => this.placeWire(link, i));
+    this.wires.instanceMatrix.needsUpdate = this.casings.instanceMatrix.needsUpdate = true;
+    this.wires.instanceColor!.needsUpdate = true;
     for (const mesh of [this.orbs, this.glows, this.halos, ...this.marks.map((m) => m.mesh)]) mesh.instanceMatrix.needsUpdate = true;
     for (const mesh of [this.orbs, this.glows, this.halos]) mesh.instanceColor!.needsUpdate = true;
 
@@ -180,13 +209,14 @@ export class TownView {
     const base = this.colors[s.color];
     const lit = this.lit[i];
     const flash = this.flash[i];
-    const grow = (0.86 + lit * 0.24 + flash * 0.6 + this.hint[i] * 0.4) * this.orbScale;
+    const chosen = this.picked !== null && this.near.has(i) ? Math.min(1, this.pickedFor / 250) : 0;
+    const grow = (0.86 + chosen * (0.34 + 0.08 * Math.sin(this.time / 110)) + lit * 0.24 + flash * 0.6 + this.hint[i] * 0.4) * this.orbScale;
     const y = s.y + this.hint[i] * 0.07;
 
     // Every lantern that is out looks the same, in its own dim color. Lit ones shine.
     this.matrix.compose(this.position.set(s.x, y, s.z), this.turn, this.size.setScalar(grow));
     this.orbs.setMatrixAt(i, this.matrix);
-    this.color.copy(this.gray).lerp(base, Math.max(lit, 0.55)).multiplyScalar(0.62 + lit * 0.73 + flash * 1.2);
+    this.color.copy(this.gray).lerp(base, Math.max(lit, 0.55)).multiplyScalar(0.62 + chosen * 0.45 + lit * 0.73 + flash * 1.2);
     this.orbs.setColorAt(i, this.color);
 
     const shine = (lit * 1.55 + this.hint[i] * 1.2 + flash * 2.2) * (1 + 0.05 * Math.sin(this.time / 330 + i * 1.7));
@@ -204,6 +234,30 @@ export class TownView {
     const size = (this.strong ? 0.5 : 0.36) * grow * (1 - lit * 0.4);
     this.matrix.compose(this.position.set(s.x + 0.23 * grow, y + 0.09 * grow, s.z + 0.23 * grow), this.faceCamera, this.size.setScalar(size));
     mark.mesh.setMatrixAt(mark.spots.indexOf(i), this.matrix);
+  }
+
+  /** Draws one wire between two lanterns, from edge to edge. It glows once both of them are lit. */
+  private placeWire([a, b]: [number, number], i: number): void {
+    const { spots } = this.level.town;
+    const { start } = this.level.village;
+    const p = spots[a];
+    const q = b < 0 ? start : spots[b];
+    const lit = Math.min(this.lit[a], b < 0 ? 1 : this.lit[b]);
+    const chosen = this.picked !== null && (a === this.picked || b === this.picked) ? Math.min(1, this.pickedFor / 250) : 0;
+    this.along.set(q.x - p.x, q.y - p.y, q.z - p.z);
+    const long = this.along.length();
+    const edge = ORB * 0.9 * this.orbScale;
+    const free = Math.max(0.05, long - edge * 2);
+    this.along.divideScalar(long);
+    this.wireTurn.setFromUnitVectors(UP, this.along);
+    const thick = (1 + lit * 0.35 + chosen * 1.3) * (0.5 / this.scale);
+    this.position.set((p.x + q.x) / 2, (p.y + q.y) / 2, (p.z + q.z) / 2);
+    this.matrix.compose(this.position, this.wireTurn, this.wireSize.set(thick, free, thick));
+    this.wires.setMatrixAt(i, this.matrix);
+    this.matrix.compose(this.position, this.wireTurn, this.wireSize.set(thick * 2.1, free, thick * 2.1));
+    this.casings.setMatrixAt(i, this.matrix);
+    this.color.copy(WIRE).lerp(WIRE_LIT, lit).lerp(WIRE_CHOSEN, chosen);
+    this.wires.setColorAt(i, this.color);
   }
 
   private buildTray(): void {
@@ -397,7 +451,15 @@ export class TownView {
       mesh.renderOrder = 7;
       return { mesh, spots: own };
     });
-    for (const mesh of [this.orbs, this.glows, this.halos, ...this.marks.map((m) => m.mesh)]) {
+    this.links = spots.flatMap((s) => s.neighbors.filter((n) => n > s.id).map((n): [number, number] => [s.id, n]));
+    this.links.push(...this.level.town.lampNeighbors.map((n): [number, number] => [n, -1]));
+    // The wires show through roofs and trees, so no link is ever hidden.
+    const wire = new MeshBasicMaterial({ transparent: true, opacity: 0.92, depthTest: false, depthWrite: false });
+    this.wires = new InstancedMesh(new CylinderGeometry(0.045, 0.045, 1, 6), wire, Math.max(1, this.links.length));
+    this.wires.renderOrder = 5;
+    this.casings = new InstancedMesh(this.wires.geometry.clone(), new MeshBasicMaterial({ color: '#3a2416', transparent: true, opacity: 0.8, depthTest: false, depthWrite: false }), this.wires.count);
+    this.casings.renderOrder = 4;
+    for (const mesh of [this.casings, this.wires, this.orbs, this.glows, this.halos, ...this.marks.map((m) => m.mesh)]) {
       mesh.frustumCulled = false;
       this.root.add(mesh);
     }

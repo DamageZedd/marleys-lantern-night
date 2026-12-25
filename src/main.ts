@@ -35,11 +35,11 @@ function storage(): Storage | null {
 async function start(): Promise<void> {
   let ui: Ui | null = null;
   const showLoading = (share: number): void => document.querySelector('#load i')?.setAttribute('style', `width:${Math.round(share * 100)}%`);
-  const [{ models, kaitlyn }] = await Promise.all([loadModels(showLoading), document.fonts.load('700 40px Fredoka').catch(() => [])]);
+  const [{ models, kaitlyn, marley }] = await Promise.all([loadModels(showLoading), document.fonts.load('700 40px Fredoka').catch(() => [])]);
   const stage = new Stage(document.querySelector<HTMLCanvasElement>('#game')!);
   const { scene } = stage;
   room(scene, models);
-  const cast = new Cast(stage, models, kaitlyn);
+  const cast = new Cast(stage, marley, kaitlyn);
   const village = new TownView(scene, models);
   const jars = new JarsView(scene, models);
   const flies = new Fireflies(scene, models, stage.camera);
@@ -122,13 +122,15 @@ async function start(): Promise<void> {
   }
 
   function showProgress(): void {
-    ui!.progress(lit, current.town.spots.length, tailUsed ? 1 : peak > 3 ? 2 : 3);
+    ui!.progress(lit, current.town.spots.length, tailUsed ? 1 : peak > 2 ? 2 : 3);
   }
 
   /** Shows one thing that happened, at the moment it reaches the eye. */
   function show(event: GameEvent): void {
     switch (event.type) {
       case 'pour':
+        sound.clink();
+        vibrate(18);
         flies.sparkle(jars.mouth(event.column, point), event.jar.color, 16);
         stage.shake();
         break;
@@ -156,7 +158,7 @@ async function start(): Promise<void> {
       case 'park':
         showWaiting([...waiting, { slot: event.slot, color: event.color, count: event.count }]);
         teach('wait', 'No lantern for them yet, so they wait on a branch.');
-        if (waiting.length === BRANCHES - 1) teach('full', 'Careful! When all five branches are full, you are almost out of room.');
+        if (waiting.length === BRANCHES - 1) teach('full', 'Careful! Only one branch is left. Look for a jar that sets them free.');
         break;
       case 'win':
         finish();
@@ -226,6 +228,7 @@ async function start(): Promise<void> {
     if (number === 1) ui!.tip('Tap a glowing jar!');
     else if (number === 4) teach('peek', 'Not sure? Hold a jar to peek at where its fireflies go.', 6000);
     else if (number === 2) teach('color', 'Fireflies only light lanterns of their own color.', 5000);
+    else if (number === 3) teach('wires', 'Light travels along the wires. Tap a lantern to see what it is linked to.', 6500);
   }
 
   function pour(column: number): void {
@@ -237,14 +240,26 @@ async function start(): Promise<void> {
       settings = withResult(settings, current.number, paws(state));
       saveSettings(store, settings);
     }
-    jars.tip(column);
-    cast.ask('knock', column);
-    sound.clink();
-    vibrate(18);
+    vibrate(10);
+    // The jar falls when Marley gets there.
+    const wait = cast.knock(column);
+    jars.tip(column, wait);
     village.showHint([]);
-    playback.push(result.events);
+    village.pick(null);
+    playback.push(result.events, wait);
     guide();
     if (current.number === 1 && taps === 1) ui!.tip('Light every lantern!', 3000);
+  }
+
+  /** The lantern under a finger, if there is one. */
+  function lanternAt(x: number, y: number): number | null {
+    let best: { id: number; far: number } | null = null;
+    for (const { id } of current.town.spots) {
+      const p = stage.toScreen(village.spotPosition(id, point));
+      const far = Math.hypot(p.x - x, p.y - y);
+      if (far < 24 && far < (best?.far ?? Infinity)) best = { id, far };
+    }
+    return best?.id ?? null;
   }
 
   stage.onHold = (hit) => {
@@ -252,8 +267,14 @@ async function start(): Promise<void> {
     jars.setHeld(column);
     village.showHint(column === null ? [] : preview(current.town, state, column));
   };
-  stage.onTap = (hit) => {
+  stage.onTap = (hit, x, y) => {
     sound.unlock();
+    const lantern = hit && typeof hit === 'object' ? null : lanternAt(x, y);
+    if (lantern !== null) {
+      village.pick(lantern);
+      vibrate(8);
+      return;
+    }
     if (hit === 'marley') {
       if (state.status !== 'playing' || waiting.some((g) => g.slot === TAIL_SLOT)) return;
       cast.ask('pet');
@@ -295,7 +316,7 @@ async function start(): Promise<void> {
       pour,
       play,
       state: () => state,
-      solution: () => solve(current.town, state.columns, 3, 20_000),
+      solution: () => solve(current.town, state.columns, 2, 60_000),
       worst: () =>
         [0, 1, 2]
           .filter((c) => state.columns[c].length > 0)

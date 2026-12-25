@@ -91,7 +91,8 @@ export class Stage {
   reducedMotion = false;
   /** Called when a finger rests on something, and with null when it leaves. */
   onHold: (hit: Hit) => void = () => {};
-  onTap: (hit: Hit) => void = () => {};
+  /** Called for a tap, with what was hit and where on the screen. */
+  onTap: (hit: Hit, x: number, y: number) => void = () => {};
   private renderer: WebGLRenderer;
   private canvas: HTMLCanvasElement;
   private fit: Fit = { distance: 40, shift: 0 };
@@ -223,7 +224,7 @@ export class Stage {
       pointers.delete(e.pointerId);
       if (!p || p.dragged) return;
       this.onHold(null);
-      if (tapped && e.timeStamp - p.at < PEEK_MS) this.onTap(p.hit);
+      if (tapped && e.timeStamp - p.at < PEEK_MS) this.onTap(p.hit, p.x, p.y);
     };
     canvas.addEventListener('pointerup', (e) => end(e, true));
     canvas.addEventListener('pointercancel', (e) => end(e, false));

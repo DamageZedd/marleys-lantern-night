@@ -2,7 +2,7 @@ import type { Paws, Settings } from './settings.ts';
 
 const HINT: Record<Exclude<Paws, 0>, string> = {
   1: "Want another paw? Keep Marley's tail free.",
-  2: 'Want another paw? Keep three branches or fewer in use.',
+  2: 'Want another paw? Never fill all three branches.',
   3: 'Perfect! Every paw earned.',
 };
 

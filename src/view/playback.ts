@@ -42,8 +42,9 @@ export class Playback {
     return this.steps.length === 0;
   }
 
-  push(events: GameEvent[]): void {
-    const now = this.time;
+  /** `wait` is how long until the jar is knocked over. */
+  push(events: GameEvent[], wait = 0): void {
+    const now = this.time + wait;
     const before = this.last;
     const column = events.find((e) => e.type === 'pour')?.column ?? 0;
     let flyers = 0;
