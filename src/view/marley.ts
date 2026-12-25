@@ -23,9 +23,9 @@ export function nextMood(current: Mood, elapsedMs: number, rest: 'idle' | 'worri
 type Pose = [ArtName, number, number, number];
 
 const KAITLYN: Record<Mood, Pose> = {
-  idle: ['kaitlyn_idle', -10, 800, 1],
-  knock: ['kaitlyn_idle', -10, 800, 1],
-  worried: ['kaitlyn_worried', -10, 795, 1.02],
+  idle: ['kaitlyn_idle', -85, 768, 1.04],
+  knock: ['kaitlyn_idle', -85, 768, 1.04],
+  worried: ['kaitlyn_worried', -85, 780, 1.05],
   wow: ['kaitlyn_wow', -70, 775, 1.2],
   pet: ['kaitlyn_soft', -10, 780, 1.12],
   yawn: ['kaitlyn_soft', -10, 780, 1.12],
