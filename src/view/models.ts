@@ -7,10 +7,12 @@ import {
   Object3D,
   ObjectSpaceNormalMap,
   Quaternion,
+  RepeatWrapping,
   SRGBColorSpace,
   Texture,
   TextureLoader,
 } from 'three';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 export type ModelName =
@@ -69,11 +71,26 @@ export interface Person {
 }
 
 async function readPerson(file: string): Promise<Person> {
-  const { scene, animations } = await new GLTFLoader().loadAsync(file);
+  const textures = new TextureLoader();
+  const [{ scene, animations }, strands, strandsNormal] = await Promise.all([
+    new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(file),
+    textures.loadAsync('models/hair_color.webp'),
+    textures.loadAsync('models/hair_normal.webp'),
+  ]);
+  strands.colorSpace = SRGBColorSpace;
+  for (const t of [strands, strandsNormal]) {
+    t.wrapS = t.wrapT = RepeatWrapping;
+    t.anisotropy = 4;
+    t.flipY = false;
+  }
   const meshes: Mesh[] = [];
   const bones = new Map<string, Bone>();
   scene.traverse((o) => {
-    if (o instanceof Mesh) meshes.push(o);
+    if (o instanceof Mesh) {
+      meshes.push(o);
+      const look = o.material as MeshStandardMaterial;
+      if (look.name === 'K_hair') Object.assign(look, { map: strands, normalMap: strandsNormal });
+    }
     if (o instanceof Bone) bones.set(o.name, o);
   });
   const poses: Person['poses'] = {};

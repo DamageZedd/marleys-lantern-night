@@ -31,7 +31,9 @@ names = [n for n in J if not n.startswith('eye')]; W = np.zeros((len(C), len(nam
 for v in tmp_me.vertices:
     for g in v.groups:
         if g.group in idx: W[v.index, idx[g.group]] = g.weight
-W[(Z > 1.375)] = 0; W[(Z > 1.375), names.index('head')] = 1; none = W.sum(1) < 1e-4; print('unweighted', none.sum())
+W[(Z > 1.375)] = 0; W[(Z > 1.375), names.index('head')] = 1; none = W.sum(1) < 1e-4
+W /= np.maximum(W.sum(1, keepdims=True), 1e-9); hold = np.clip((-.040 - Y) / .03, 0, 1) * np.clip((Z - 1.315) / .015, 0, 1); hold = np.maximum(hold, np.clip((Z - 1.345) / .03, 0, 1))  # the whole face follows the head
+W *= (1 - hold)[:, None]; W[:, names.index('head')] += hold; print('unweighted', none.sum())
 W /= np.maximum(W.sum(1, keepdims=True), 1e-9); bpy.data.objects.remove(tmp)
 for k in 'LR': ar.bones['eye' + k].use_deform = True
 from mathutils.kdtree import KDTree
@@ -44,22 +46,22 @@ for o in parts:
 tree = BVHTree.FromPolygons(VV, FF); rng = np.random.default_rng(1); D = rng.normal(size=(20, 3)); D /= np.linalg.norm(D, axis=1, keepdims=True)
 for o in parts:
     m = o.data; ao = np.ones(len(m.vertices)); kind = o.name[3:]
-    if not kind.startswith(('eye', 'teeth', 'ring', 'lash')):
+    if not kind.startswith(('eye', 'teeth', 'ring', 'lash', 'brow', 'mouth')):
         for v in m.vertices:
             n = v.normal; p = o.location + v.co + n * .0025; hit = 0
             for d in D:
                 q = Vector(d); q = q if q.dot(n) > 0 else -q
                 if tree.ray_cast(p, q, .10)[0]: hit += 1
             ao[v.index] = 1 - hit / len(D)
-        low = .62 if kind.startswith('hair') else .5; ao = low + (1 - low) * np.clip(ao * 1.15, 0, 1)
+        low = .86 if kind.startswith('hair') else .5; ao = low + (1 - low) * np.clip(ao * 1.15, 0, 1)
     if kind.startswith('teeth'): ao = np.array([1 - .55 * min(1, (abs(v.co.x) / .04) ** 3) for v in m.vertices])
     lv = np.empty(len(m.loops), int); m.loops.foreach_get('vertex_index', lv); a = m.attributes['Col']; c = np.empty(len(lv) * 4, np.float32); a.data.foreach_get('color', c); c = c.reshape(-1, 4); f = ao[lv][:, None]
-    c[:, :3] *= f if not kind.startswith('body') else np.stack([f[:, 0] ** .72, f[:, 0], f[:, 0] ** 1.1], 1); a.data.foreach_set('color', c.ravel())
+    c[:, :3] *= f if not kind.startswith(('body', 'face')) else np.stack([f[:, 0] ** .72, f[:, 0], f[:, 0] ** 1.1], 1); a.data.foreach_set('color', c.ravel())
     m.transform(Matrix.Translation(o.location)) if o.location.length > 0 else None; o.location = (0, 0, 0)
     for g in names + ['eyeL', 'eyeR']: o.vertex_groups.new(name=g)
     for v in m.vertices:
         if kind.startswith('eye'): o.vertex_groups[kind[:4]].add([v.index], 1, 'REPLACE'); continue
-        if kind.startswith(('hair', 'brow', 'lash', 'teeth', 'tongue', 'ring')):
+        if kind.startswith(('hair', 'brow', 'lash', 'teeth', 'tongue', 'ring', 'mouth')):
             t = min(1, max(0, (1.33 - v.co.z) / .16)) * .45 if kind == 'hair' else 0; o.vertex_groups['head'].add([v.index], 1 - t, 'REPLACE')
             if t: o.vertex_groups['chest'].add([v.index], t, 'REPLACE')
             continue
@@ -67,11 +69,17 @@ for o in parts:
         for j in top:
             if ws[j] > .01: o.vertex_groups[names[j]].add([v.index], float(ws[j] / ws[top].sum()), 'REPLACE')
 # one mesh; few materials
-LOOK = {'body': 'skin', 'eye': 'eye', 'hair': 'hair', 'brow': 'hair', 'lash': 'cloth', 'top': 'cloth', 'jeans': 'cloth', 'shoe': 'cloth', 'teeth': 'gloss', 'tongue': 'gloss', 'ring': 'gloss'}
-for o in parts: o.data.materials[0] = k1['paint']('K_' + next(v for q, v in LOOK.items() if o.name[3:].startswith(q)))
+LOOK = {'body': 'skin', 'face': 'skin', 'eye': 'eye', 'hair': 'hair', 'brow': 'hair', 'lash': 'cloth', 'top': 'cloth', 'jeans': 'cloth', 'shoe': 'cloth', 'teeth': 'gloss', 'tongue': 'gloss', 'ring': 'gloss', 'mouth': 'mouth'}
+for o in parts:
+    if not o.data.uv_layers: o.data.uv_layers.new(name='UVMap')
+    o.data.materials[0] = k1['paint']('K_' + next(v for q, v in LOOK.items() if o.name[3:].startswith(q)))
 for o in vl.objects: o.select_set(False)
 body = bpy.data.objects['Kf_body']
 for o in parts: o.hide_set(False); o.select_set(True)
+hm = bpy.data.materials['K_hair']; NT = hm.node_tree
+if not any(x.type == 'TEX_IMAGE' for x in NT.nodes):
+    bs_ = next(x for x in NT.nodes if x.type == 'BSDF_PRINCIPLED'); at_ = next(x for x in NT.nodes if x.type == 'ATTRIBUTE'); ti = NT.nodes.new('ShaderNodeTexImage'); ti.image = bpy.data.images.load('C:/ModelLab/out/hair_strands.png'); mx = NT.nodes.new('ShaderNodeVectorMath'); mx.operation = 'MULTIPLY'
+    NT.links.new(ti.outputs[0], mx.inputs[0]); NT.links.new(at_.outputs['Color'], mx.inputs[1]); NT.links.new(mx.outputs[0], bs_.inputs['Base Color']); tn = NT.nodes.new('ShaderNodeTexImage'); tn.image = bpy.data.images.load('C:/ModelLab/out/hair_strands_normal.png'); tn.image.colorspace_settings.name = 'Non-Color'; nm = NT.nodes.new('ShaderNodeNormalMap'); NT.links.new(tn.outputs[0], nm.inputs['Color']); NT.links.new(nm.outputs[0], bs_.inputs['Normal'])
 vl.objects.active = body; bpy.ops.object.join(); body.name = 'Kaitlyn'; body.data.name = 'Kaitlyn'; body.parent = rig; mod = body.modifiers.new('rig', 'ARMATURE'); mod.object = rig
 # --- poses
 rest = {b.name: b.matrix_local.copy() for b in ar.bones}
@@ -112,7 +120,7 @@ for a in ('rest', 'clapA', 'clapB', 'worry'):
     t = rig.animation_data.nla_tracks.new(); t.name = a; act = bpy.data.actions['K_' + a]; st = t.strips.new(a, 1, act); st.name = a; t.mute = False
 for o in vl.objects: o.select_set(o in (rig, body))
 vl.objects.active = body; body.data.color_attributes.active_color_name = 'Col'; body.data.color_attributes.render_color_index = body.data.color_attributes.find('Col'); face('')
-bpy.ops.export_scene.gltf(filepath='C:/ModelLab/out/kaitlyn_full.glb', export_format='GLB', use_selection=True, use_active_scene=True, export_animations=True, export_animation_mode='NLA_TRACKS', export_morph=True, export_morph_normal=True, export_vertex_color='ACTIVE', export_yup=True, export_apply=False, export_attributes=False, export_force_sampling=False, export_optimize_animation_size=True)
+bpy.ops.export_scene.gltf(filepath='C:/ModelLab/out/kaitlyn_full.glb', export_format='GLB', use_selection=True, use_active_scene=True, export_animations=True, export_animation_mode='NLA_TRACKS', export_morph=True, export_morph_normal=False, export_try_sparse_sk=True, export_try_omit_sparse_sk=True, export_vertex_color='ACTIVE', export_yup=True, export_apply=False, export_attributes=False, export_texcoords=True, export_image_format='NONE', export_meshopt_compression_enable=True, export_force_sampling=False, export_optimize_animation_size=True)
 import os; print('exported', os.path.getsize('C:/ModelLab/out/kaitlyn_full.glb') // 1024, 'KB')
 for t in rig.animation_data.nla_tracks: t.mute = True
 bpy.ops.wm.save_as_mainfile(filepath='C:/ModelLab/build/kaitlyn.blend', copy=True)

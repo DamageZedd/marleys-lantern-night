@@ -28,10 +28,14 @@ def bump(X, at, r, d, both=True):
 head = C[:, 2] > 1.31; ear = has(29) & (np.abs(C[:, 0]) > .088)
 # --- a grown-up, fuller face with a softer nose
 D = np.zeros_like(C)
-D += bump(C, (0, -.135, 1.345), (.05, .06, .032), (0, -.003, -.007), False) + bump(C, (.045, -.095, 1.358), .034, (.013, -.004, -.009)) + bump(C, (.072, -.06, 1.395), .04, (.008, 0, -.002)) + bump(C, (.022, -.13, 1.345), .02, (.006, 0, -.002))
+D += bump(C, (0, -.135, 1.345), (.05, .06, .032), (0, -.003, -.007), False) + bump(C, (.045, -.095, 1.358), .034, (.0095, -.004, -.009)) + bump(C, (.072, -.06, 1.395), .04, (.008, 0, -.002)) + bump(C, (.022, -.13, 1.345), .02, (.006, 0, -.002))
 D += bump(C, (.052, -.115, 1.412), .026, (.003, -.005, 0)) + bump(C, (0, -.10, 1.60), (.09, .09, .05), (0, .006, -.004), False)
+D += bump(C, (0, -.128, 1.338), .02, (0, -.0025, -.001), False) + bump(C, (0, -.142, 1.458), .013, (0, -.0045, 0), False)
+D += bump(C, (.0535, -.114, 1.4355), .0125, (0, 0, -.0030))
 D *= head[:, None]; C = C + D
-nose = np.exp(-(((C - (0, -.150, 1.418)) / (.03, .035, .026)) ** 2).sum(1)); C[:, 0] *= 1 - .38 * nose; C[:, 1] += .007 * nose; C[:, 2] += .002 * nose
+nose = np.exp(-(((C - (0, -.150, 1.418)) / (.03, .035, .026)) ** 2).sum(1)); C[:, 0] *= 1 - .50 * nose; C[:, 1] += .005 * nose; C[:, 2] += .005 * nose
+C += bump(C, (.0185, -.136, 1.408), .0125, (-.0068, .002, .001))
+thick = np.exp(-((C[:, 2] - 1.322) / .028) ** 2) * (np.abs(C[:, 0]) < .075); C[:, 0] *= 1 + .16 * thick; C[:, 1] = .01 + (C[:, 1] - .01) * (1 + .08 * thick * (C[:, 1] > -.06))
 for s in (1, -1):
     m = has(29) & (C[:, 0] * s > .086); p = np.array([s * .09, -.012, 1.442]); C[m] = p + (C[m] - p) * .74
 # --- body: softer arms and shoulders than the base
@@ -60,29 +64,35 @@ for s in (1, -1):
     # The lid slides down over the eyeball: turn around the eye, keep the distance.
     el = np.arctan2(q[:, 2], -q[:, 1]); flat = np.hypot(q[:, 1], q[:, 2]); goal = -.42; e2 = el + (goal - el) * np.clip(w, 0, 1) * np.clip(el - goal, 0, 1.2) / np.maximum(el - goal, 1e-6) * .97
     moved = np.stack([C[:, 0], c[1] - flat * np.cos(e2), c[2] + flat * np.sin(e2)], 1); fr = np.clip((.062 - r) / .012, 0, 1) * (C[:, 0] * s > 0) * (q[:, 1] < .0); lidv += (moved - C) * fr[:, None]
-    lowlid = np.exp(-((q[:, 2] + .027) / .012) ** 2) * np.exp(-(q[:, 0] / .035) ** 2) * (C[:, 0] * s > 0) * (q[:, 1] < 0); squint[:, 2] += .006 * lowlid
+    lowlid = np.exp(-((q[:, 2] + .027) / .012) ** 2) * np.exp(-(q[:, 0] / .035) ** 2) * (C[:, 0] * s > 0) * (q[:, 1] < 0); squint[:, 2] += .0014 * lowlid
     top = np.exp(-((q[:, 2] - .02) / .012) ** 2) * np.exp(-(q[:, 0] / .035) ** 2) * (C[:, 0] * s > 0) * (q[:, 1] < 0); wide[:, 2] += .0035 * top
-smile = corners(.0135, .009, .0125) + opened(.0095) + raise_lip(.0035) + cheeks(1.1) + squint
-wow = corners(.0085, .006, .010) + opened(.030) + raise_lip(.0055) + cheeks(.9) + wide
+smile = corners(.0085, .0050, .0105) + opened(.0125) + raise_lip(.0024) + cheeks(.75) + squint
+wow = corners(.0070, .0045, .0095) + opened(.0245) + raise_lip(.0030) + cheeks(.7) + wide
 worry = corners(.001, .001, -.0085) + opened(.006) + raise_lip(.001) + bump(C, (.02, -.13, 1.50), .016, (-.003, -.002, .003))
 ob.shape_key_add(name='Basis')
 for name, d in (('smile', smile), ('wow', wow), ('worry', worry), ('blink', lidv)):
     k = ob.shape_key_add(name=name); k.data.foreach_set('co', (C + d).ravel())
 # --- color, per face corner so edges stay crisp
 srgb = lambda h: np.array([(int(h[i:i + 2], 16) / 255) ** 2.2 for i in (1, 3, 5)])
-SKIN, WARM, LIP, DARK = srgb('#efb796'), srgb('#e58d78'), srgb('#c4605c'), srgb('#3c1012')
+SKIN, WARM, LIP, DARK = srgb('#efb796'), srgb('#e58d78'), srgb('#cc7066'), srgb('#3c1012')
 tint = np.tile(SKIN, (n, 1)); mix = lambda w, c: tint * (1 - w[:, None]) + c * w[:, None]
 near = lambda at, r: sum(np.exp(-(((C - np.array(at) * (s, 1, 1)) / r) ** 2).sum(1)) for s in (1, -1))
-tint = mix(np.clip(near((.058, -.11, 1.418), .024) * .55 + near((0, -.155, 1.415), .013) * .22 + near((.1, 0, 1.44), .03) * .35, 0, .8), WARM)
+tint = mix(np.clip(near((.056, -.11, 1.420), .027) * .72 + near((0, -.155, 1.418), .014) * .38 + near((.05, -.115, 1.486), .017) * .34 + near((.1, 0, 1.44), .03) * .35, 0, .8), WARM)
 ring_ = np.full(n, 99); ring_[rim_low | rim_up] = 0
 for k in range(1, 7):
     t = np.minimum.reduce([np.full(n, 99)]); a, b = E[:, 0], E[:, 1]; hit = (ring_[a] == k - 1) & (ring_[b] > k); ring_[b[hit]] = k; hit = (ring_[b] == k - 1) & (ring_[a] > k); ring_[a[hit]] = k
+def far_from(m, thin, full, soft=.0013):
+    A = C[m & (np.abs(C[:, 0]) < .0335) & (C[:, 1] < -.112)]; d = np.full(n, 9.); q = np.flatnonzero(head & (np.abs(C[:, 0]) < .05) & (C[:, 1] < -.09)); d[q] = np.sqrt(((C[q][:, None] - A[None]) ** 2).sum(2)).min(1)
+    u = np.clip(1 - (C[:, 0] / .0365) ** 2, 0, 1)
+    return np.clip((thin * np.sqrt(u) + full * u - d) / soft + .5, 0, 1) * (np.abs(C[:, 0]) < .0365)
+lw = np.maximum(far_from(rim_low, .0045, .0092) * has(46), far_from(rim_up, .0040, .0088) * (has(44, 45)))
+tint = tint * (1 - lw[:, None]) + LIP * lw[:, None]
 layer = me.attributes.new('Col', 'FLOAT_COLOR', 'CORNER'); cols = np.ones((len(me.loops), 4), np.float32); li = 0; lipf = []
 for f, a in zip(faces, fs):
-    lip = a not in (47, 48) and max(ring_[v] for v in f) <= 3
+    lip = a not in (47, 48) and max(ring_[v] for v in f) <= 2
     lipf.append(lip)
     for v in f:
-        cols[li, :3] = DARK if a in (47, 48) else LIP if lip else tint[v]; li += 1
+        cols[li, :3] = DARK if a in (47, 48) else tint[v]; li += 1
 layer.data.foreach_set('color', cols.ravel())
 def paint(name, rough=.55, base=None, emit=0):
     m = bpy.data.materials.get(name) or bpy.data.materials.new(name); m.use_nodes = True; N_, L = m.node_tree.nodes, m.node_tree.links; bs = next(x for x in N_ if x.type == 'BSDF_PRINCIPLED'); bs.inputs['Roughness'].default_value = rough
@@ -94,8 +104,8 @@ def add(name, vs, fs_, color, rough=.4, smooth=True):
     a = m.attributes.new('Col', 'FLOAT_COLOR', 'CORNER'); color = np.asarray(color, float); c = np.ones((len(m.loops), 4), np.float32); lv = np.empty(len(m.loops), int); m.loops.foreach_get('vertex_index', lv); c[:, :3] = color if color.ndim == 1 else color[lv]; a.data.foreach_set('color', c.ravel())
     m.materials.append(paint('K_' + name[3:].split('.')[0], rough)); m.polygons.foreach_set('use_smooth', [smooth] * len(m.polygons)); return o
 # --- eyes: white, hazel iris, pupil and a highlight, as rings around the way the eye looks
-WHITE_, IRIS, RIMC, PUPIL = srgb('#fbf6f0'), srgb('#5a3b1f'), srgb('#3b2312'), srgb('#0a0605')
-R = .0372; rings = [(0, PUPIL), (.19, PUPIL), (.205, IRIS * .8), (.30, IRIS * 1.25), (.40, IRIS), (.435, RIMC), (.47, RIMC), (.50, WHITE_ * .92), (.75, WHITE_), (1.15, WHITE_ * .93), (1.7, WHITE_ * .8)]
+WHITE_, IRIS, RIMC, PUPIL = srgb('#fbf6f0'), srgb('#53331b'), srgb('#3b2312'), srgb('#0a0605')
+R = .0372; rings = [(0, PUPIL), (.21, PUPIL), (.23, IRIS * .75), (.33, IRIS * 1.35), (.43, IRIS), (.47, RIMC), (.505, RIMC), (.535, WHITE_ * .92), (.75, WHITE_), (1.15, WHITE_ * .93), (1.7, WHITE_ * .8)]
 for side, s in (('L', 1), ('R', -1)):
     vs, cs, fc, K = [], [], [], 28
     for a, col in rings:
@@ -107,37 +117,44 @@ for side, s in (('L', 1), ('R', -1)):
         for i in range(12): t = 2 * math.pi * i / 12; x, z = cx + rr * math.cos(t), cz + rr * math.sin(t); vs.append((x, -math.sqrt(R * R - x * x - z * z) - .0006, z)); cs.append(np.ones(3) * 1.0)
         fc.append(tuple(range(b0, b0 + 12)))
     o = add('Kf_eye' + side, vs, fc, cs, .12); o.location = EL * (s, 1, 1)
-# --- teeth and tongue
-def arch(z0, z1, depth, k, lift, half=.040, cols_=18):
-    vs, fc = [], []
-    for i in range(cols_ + 1):
-        x = -half + 2 * half * i / cols_; y = -depth + k * x * x; dz = lift * (x / .034) ** 2; notch = .0
-        vs += [(x, y, z0 + dz), (x, y - .0012, (z0 + z1) / 2 + dz), (x, y + .001, z1 + dz + notch)]
-    for i in range(cols_): fc += [(3 * i, 3 * i + 1, 3 * i + 4, 3 * i + 3), (3 * i + 1, 3 * i + 2, 3 * i + 5, 3 * i + 4)]
-    return vs, fc
-add('Kf_teeth', *arch(1.392, 1.3615, .1345, 15, .0085), srgb('#fffaf2'), .25)
+# --- teeth and tongue. The teeth hang from the lip line, so they fit every expression.
+up_i = [i for i in np.flatnonzero(rim_up) if abs(C[i, 0]) < .036 and C[i, 1] < -.115]; lo_i = [i for i in np.flatnonzero(rim_low) if abs(C[i, 0]) < .036 and C[i, 1] < -.115]
+def teeth(X):
+    A, B = X[up_i], X[lo_i]; A, B = A[np.argsort(A[:, 0])], B[np.argsort(B[:, 0])]; w = min(-A[0, 0], A[-1, 0]) * .90; vs = []
+    for x in np.linspace(-w, w, 73):
+        a = np.array([np.interp(x, A[:, 0], A[:, k]) for k in (1, 2)]); bz = np.interp(x, B[:, 0], B[:, 2]); k = (x / w) ** 2; y = a[0] + .0045 + .0025 * k; top = a[1] + .006; bot = max(a[1] - .0125 * (1 - .55 * k), bz - .0015)
+        cut = min((abs(x) / .0084) % 1, 1 - (abs(x) / .0084) % 1); vs += [(x, y, top), (x, y - .0010, (top + bot) / 2), (x, y + .0006, bot + (.0011 if cut < .09 else 0))]
+    return vs
+tv = teeth(C + smile); tf = [q for i in range(72) for q in ((3 * i, 3 * i + 1, 3 * i + 4, 3 * i + 3), (3 * i + 1, 3 * i + 2, 3 * i + 5, 3 * i + 4))]
+to_ = add('Kf_teeth', teeth(C), tf, np.array([srgb('#fffaf3') * (.80 if min((abs(v[0]) / .0084) % 1, 1 - (abs(v[0]) / .0084) % 1) < .06 else 1) for v in tv]), .25)
+for k, d in (('Basis', 0), ('smile', smile), ('wow', wow), ('worry', worry), ('blink', 0)): to_.shape_key_add(name=k).data.foreach_set('co', np.array(teeth(C + d)).ravel())
 t = [(.019 * math.sin(a) * math.cos(b), -.098 - .027 * math.sin(a) * math.sin(b) , 1.3465 + .007 * math.cos(a)) for a in np.linspace(.01, 3.13, 9) for b in np.linspace(0, 2 * math.pi, 17)[:-1]]
 add('Kf_tongue', t, [(j * 16 + i, (j + 1) * 16 + i, (j + 1) * 16 + (i + 1) % 16, j * 16 + (i + 1) % 16) for j in range(8) for i in range(16)], srgb('#c9616a'), .4)
+# a clean, dark inside of the mouth. Only its inner side shows.
+mv = [(.043 * math.sin(a) * math.cos(b), -.096 + .042 * math.sin(a) * math.sin(b), 1.370 + .036 * math.cos(a)) for a in np.linspace(.02, 3.12, 11) for b in np.linspace(0, 2 * math.pi, 21)[:-1]]
+mo = add('Kf_mouth', mv, [(j * 20 + i, j * 20 + (i + 1) % 20, (j + 1) * 20 + (i + 1) % 20, (j + 1) * 20 + i) for j in range(10) for i in range(20)], DARK, .8); mo.data.materials[0].use_backface_culling = True
+mc = sum((p.normal.dot(p.center - Vector((0, -.096, 1.370))) for p in mo.data.polygons)); mo.data.flip_normals() if mc > 0 else None
 # --- eyebrows and lashes, laid on the skin
 from mathutils.bvhtree import BVHTree
 tree = BVHTree.FromPolygons([tuple(v) for v in C], faces)
 def on_skin(x, z, out=.0015):
     h = tree.ray_cast(Vector((x, -.4, z)), Vector((0, 1, 0))); return np.array(h[0]) + np.array(h[1]) * out
-BROW = srgb('#3a2015'); BROWS = {'Basis': (0, 0, 0), 'smile': (.002, .002, 0), 'wow': (.008, .009, .002), 'worry': (.012, .000, -.004), 'blink': (0, -.002, 0)}
+BROW = srgb('#3f2417'); BROWS = {'Basis': (0, 0, 0), 'smile': (.0025, .001, 0), 'wow': (.008, .008, .003), 'worry': (.012, .000, -.004), 'blink': (0, -.002, 0)}
 def brow(s, inner_, arch_, tail):
     vs = []
-    for i in range(11):
-        t = i / 10; x = .017 + .058 * t; z = 1.4995 + .008 * math.sin(math.pi * min(1, t * .78 + .08)) - .006 * t ** 3 + inner_ * (1 - t) ** 1.5 + arch_ * math.sin(math.pi * t) + tail * t; w = (.0043 * (1 - .15 * t) if t < .55 else .0039 * (1 - (t - .55) / .45 * .85)) * (.55 if i == 0 else 1)
-        a, b = on_skin(x * 1, z + w), on_skin(x * 1, z - w); m = on_skin(x, z, .0042); vs += [a, m, b]
+    for i in range(17):
+        t = i / 16; x = .0165 + .062 * t; z = 1.4955 + .0065 * math.sin(math.pi * min(1, t * .80 + .05)) - .0085 * t ** 3 + inner_ * (1 - t) ** 1.5 + arch_ * math.sin(math.pi * t) + tail * t
+        w = .0064 * min(1, .45 + t * 7) * (1 - .10 * t) * (1 if t < .5 else 1 - ((t - .5) / .5) ** 1.5 * .86)
+        for a, o_ in ((1, .0006), (.62, .0032), (0, .0042), (-.62, .0032), (-1, .0006)): vs.append(on_skin(x, z + w * a, o_))
     return [(v[0] * s, v[1], v[2]) for v in vs]
-fb = [(3 * i + j, 3 * i + 3 + j, 3 * i + 4 + j, 3 * i + 1 + j) for i in range(10) for j in (0, 1)]
+fb = [(5 * i + j, 5 * i + 5 + j, 5 * i + 6 + j, 5 * i + 1 + j) for i in range(16) for j in range(4)]
 for side, s in (('L', 1), ('R', -1)):
     o = add('Kf_brow' + side, brow(s, 0, 0, 0), fb if s > 0 else [f[::-1] for f in fb], BROW, .8)
     for k, d in BROWS.items(): o.shape_key_add(name=k).data.foreach_set('co', np.array(brow(s, *d)).ravel())
 def lash(X, s):  # a dark curved wedge along the upper lid
-    ids = [i for i in np.flatnonzero(rim) if C[i, 0] * s > 0 and C[i, 2] > EL[2] - .008]; ids.sort(key=lambda i: C[i, 0] * s); vs = []
+    ids = [i for i in np.flatnonzero(rim) if C[i, 0] * s > 0 and C[i, 2] > EL[2] - .004]; ids.sort(key=lambda i: C[i, 0] * s); vs = []
     for j, i in enumerate(ids):
-        t = j / (len(ids) - 1); q = X[i]; long = .002 + .0065 * t ** 1.6 * (1 if t < .93 else .75); vs += [q + (0, -.0004, -.0016), q + (0, -.0022, .0012), q + (s * long * .75, -.002 - long * .55, long * .55)]
+        t = j / (len(ids) - 1); q = X[i]; long = .0006 + .0085 * t ** 1.5 * (1 if t < .93 else .75); vs += [q + (0, -.0004, -.0014 * min(1, .25 + t * 3)), q + (0, -.0020, .0014 * min(1, .25 + t * 3)), q + (s * long * .75, -.002 - long * .55, long * .55)]
     return vs, [(3 * j + a, 3 * j + 3 + a, 3 * j + 3 + (a + 1) % 3, 3 * j + (a + 1) % 3) for j in range(len(ids) - 1) for a in range(3)]
 for side, s in (('L', 1), ('R', -1)):
     v0, f0 = lash(C, s); o = add('Kf_lash' + side, v0, f0 if s < 0 else [f[::-1] for f in f0], srgb('#160c09'), .7)

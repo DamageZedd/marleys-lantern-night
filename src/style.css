@@ -100,6 +100,7 @@ img.lost { filter: grayscale(1) brightness(0.45); transform: scale(0.84); }
   transform: translateX(-50%) scale(0.6);
   transition: opacity 0.2s, transform 0.3s cubic-bezier(0.2, 1.7, 0.4, 1);
 }
+#tip:empty { display: none; }
 #tip.show { opacity: 1; transform: translateX(-50%); }
 #tip.alarm { border-color: #d63b2c; background: #ffe3d6; color: #a3211a; }
 #hand { position: fixed; left: 0; top: 0; pointer-events: none; filter: drop-shadow(0 5px 6px rgb(0 0 0 / 50%)); }
