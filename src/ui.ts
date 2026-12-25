@@ -106,8 +106,8 @@ export class Ui {
   win(paws: Exclude<Paws, 0>, level: Difficulty, opened: Difficulty | null): void {
     this.warn(false);
     find('win-paws').innerHTML = pawRow(paws, `${paws} of 3 paws`);
-    find('win-title').textContent = `${paws} ${paws === 1 ? 'Paw' : 'Paws'} Earned!${opened ? ` ${LABEL[opened]} Unlocked!` : ''}`;
-    find('win-hint').textContent = HINT[paws];
+    find('win-title').textContent = `${paws} ${paws === 1 ? 'Paw' : 'Paws'} Earned!`;
+    find('win-hint').textContent = opened ? `${LABEL[opened]} unlocked! ${paws === 3 ? HINT[3] : ''}` : HINT[paws];
     const following = LEVELS[LEVELS.indexOf(level) + 1];
     const next = find('next');
     next.hidden = !following;
@@ -122,6 +122,7 @@ export class Ui {
   lose(level: Difficulty): void {
     this.warn(false);
     const again = (): void => this.actions.play(level);
+    find('top').hidden = true;
     find('retry').onclick = again;
     find('shade').onclick = again;
     find('lose').hidden = false;

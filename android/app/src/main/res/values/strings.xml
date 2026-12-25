@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Marley\'s Lantern Night</string>
+    <string name="title_activity_main">Marley\'s Lantern Night</string>
+    <string name="package_name">com.lanternnight.marley</string>
+    <string name="custom_url_scheme">com.lanternnight.marley</string>
+</resources>

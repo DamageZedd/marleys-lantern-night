@@ -1,4 +1,6 @@
 import './style.css';
+import { App } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
 import { Vector3 } from 'three';
 import { Sound } from './audio/sound.ts';
 import { makeJars, ORDERS } from './game/jars.ts';
@@ -218,6 +220,14 @@ async function start(): Promise<void> {
     } else if (hit) pour(hit.column);
   });
   document.addEventListener('pointerdown', () => sound.unlock());
+
+  if (Capacitor.isNativePlatform()) {
+    // The phone's back button closes the menu first, then leaves the game.
+    void App.addListener('backButton', () => {
+      if (ui.menuOpen) ui.openMenu(false);
+      else void App.minimizeApp();
+    });
+  }
 
   play(level);
   applySettings();

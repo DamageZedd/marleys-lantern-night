@@ -27,8 +27,11 @@ const FLAT: ArtName[] = ['branch', 'bug', 'paw', 'jar', 'room'];
 
 async function readDepth(name: string): Promise<Art['depth']> {
   const img = new Image();
-  img.src = `art/${name}_depth.png`;
-  await img.decode();
+  await new Promise<void>((resolve, reject) => {
+    img.onload = () => resolve();
+    img.onerror = () => reject(new Error(`Could not load the depth of ${name}`));
+    img.src = `art/${name}_depth.png`;
+  });
   const canvas = document.createElement('canvas');
   canvas.width = img.width;
   canvas.height = img.height;
