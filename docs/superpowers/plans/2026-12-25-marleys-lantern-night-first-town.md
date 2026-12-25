@@ -21,6 +21,7 @@
 - Marley: "Sleek, short, solid black fur. Tall, wide-set ears with dusty pink-brown insides. Large, round, yellow-green eyes with an amber rim and narrow pupils."
 - The knock takes under half a second. Jars never shatter.
 - Target 60 frames per second. No real-time shadows and no full-screen bloom pass. Glow uses additive sprites.
+- **Android first (added 2026-12-25 at the user's request).** The game ships as an installable Android app: the same Three.js game packaged with Capacitor. It works offline and uses vibration. iPhone and app store release are out of scope.
 - Never copy the photo of Marley into the project or commit it.
 - Refer to Marley by name in all game text, never by a pronoun.
 
@@ -407,5 +408,17 @@ export class Playback {
   3. Did you play better by the end?
   4. Was anything slow, hard to see, or hard to tap?
 - [ ] **Step 4: Record the answers in `README.md`** under `First playtest`, and commit with message `record first playtest`.
+
+### Task 10: Android app
+
+**Files:**
+- Create: `capacitor.config.ts`, `android/` (generated), app icon
+- Modify: `package.json`, `src/main.ts`, `README.md`
+
+- [ ] **Step 1: Ask the user** before installing Java and the Android build tools. They are not on this computer, and installing them means accepting Google's license.
+- [ ] **Step 2: Add Capacitor** and generate the Android project. Lock to portrait, draw behind the system bars, and allow vibration.
+- [ ] **Step 3: Back button** closes an open panel first, then leaves the app.
+- [ ] **Step 4: Build a debug APK** and run it on the user's phone with the network off. Expected: it installs, plays, vibrates, and keeps paws after a restart.
+- [ ] **Step 5: Commit** with message `package for Android`.
 
 Stop here. More towns, the map, nightly towns, collecting, and sending the link get their own plan after this test.

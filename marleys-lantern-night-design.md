@@ -168,6 +168,8 @@ The game works without these. Generic pictures fill any gaps.
 
 ## Ways to build it
 
+**Update, 2026-12-25:** this is an Android game. The 3D web game below is packaged as an installable Android app with Capacitor, so it works offline and can vibrate. The iPhone and link-sharing notes below no longer apply.
+
 | Approach | Good | Bad |
 |---|---|---|
 | **3D web page with Three.js (my pick)** | Opens from a link on any modern phone. Easy to update. | No reliable vibration on iPhone. Glow effects must stay light on older phones. |

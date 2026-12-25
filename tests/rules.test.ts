@@ -1,0 +1,64 @@
+import { expect, test } from 'vitest';
+import { newGame, openSpots, paws, tap } from '../src/game/rules.ts';
+import { B, line, play, R, sevenBlue } from './helpers.ts';
+
+test('chains release waiting groups and win', () => {
+  const town = line([R, B, R, B]);
+  const s = newGame(town, [[{ color: B, count: 2 }], [{ color: R, count: 2 }], []]);
+  const first = tap(town, s, 0);
+  expect(first.state.waiting).toEqual([{ color: B, count: 2, slot: 0 }]);
+  const second = tap(town, first.state, 1);
+  const lands = second.events.filter((e) => e.type === 'land');
+  expect(lands.map((e) => e.spot)).toEqual([0, 1, 2, 3]);
+  expect(lands.map((e) => e.chain)).toEqual([0, 1, 1, 2]);
+  expect(second.state.status).toBe('won');
+  expect(second.events.at(-1)).toEqual({ type: 'win' });
+  expect(paws(second.state)).toBe(3);
+});
+
+test('sixth group uses the tail, seventh loses', () => {
+  const { town, columns } = sevenBlue();
+  const six = play(town, newGame(town, columns), [0, 0, 0, 0, 0, 0]);
+  expect(six.waiting.map((g) => g.slot)).toEqual([0, 1, 2, 3, 4, 5]);
+  expect(six.usedTail).toBe(true);
+  expect(six.status).toBe('playing');
+  const seventh = tap(town, six, 0);
+  expect(seventh.state.status).toBe('lost');
+  expect(seventh.events.at(-1)).toEqual({ type: 'lose' });
+  expect(paws(seventh.state)).toBe(0);
+});
+
+test('can recover from a full tail', () => {
+  const { town, columns } = sevenBlue();
+  const end = play(town, newGame(town, columns), [0, 0, 0, 0, 0, 0, 1, 0]);
+  expect(end.status).toBe('won');
+  expect(paws(end)).toBe(1);
+});
+
+test('four waiting groups without the tail earn two paws', () => {
+  const { town, columns } = sevenBlue();
+  expect(paws(play(town, newGame(town, columns), [0, 0, 0, 0, 1, 0, 0, 0]))).toBe(2);
+});
+
+test('empty columns and finished towns ignore taps', () => {
+  const { town, columns } = sevenBlue();
+  const s = newGame(town, columns);
+  expect(tap(town, s, 2)).toEqual({ state: s, events: [] });
+  const lost = play(town, s, [0, 0, 0, 0, 0, 0, 0]);
+  expect(tap(town, lost, 1)).toEqual({ state: lost, events: [] });
+});
+
+test('a tap does not change the state it was given', () => {
+  const { town, columns } = sevenBlue();
+  const s = newGame(town, columns);
+  const before = structuredClone(s);
+  tap(town, s, 1);
+  expect(s).toEqual(before);
+});
+
+test('open spots are sorted by distance from the lamp', () => {
+  const town = line([R, R, B]);
+  expect(town.distance).toEqual([1, 2, 3]);
+  expect(openSpots(town, [false, false, false], R)).toEqual([0]);
+  expect(openSpots(town, [true, true, false], B)).toEqual([2]);
+});
