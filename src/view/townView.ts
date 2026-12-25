@@ -298,8 +298,12 @@ export class TownView {
     }
     const leaves = this.models.tree.material.clone();
     leaves.color.set(TINTS[village.season]);
-    // Snow brightens the leaves.
+    // Snow brightens the leaves, and blossoms turn them pink.
     if (village.season === 'winter') leaves.emissive.set('#5d7488');
+    if (village.season === 'spring') {
+      leaves.color.set('#ff9fc0');
+      leaves.emissive.set('#a8476c');
+    }
     const shrubs = this.models.bush.material.clone();
     shrubs.color.copy(leaves.color);
     shrubs.emissive.copy(leaves.emissive);
