@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { CONSTELLATION, firstTown, HOUSES } from '../src/game/town.ts';
+import { firstTown, hiddenByHouse, HOUSES, TRAY, VIEW_PITCH } from '../src/game/town.ts';
 
 const town = firstTown();
 
@@ -29,25 +29,34 @@ test('every spot can be reached from the lamp', () => {
   for (const d of town.distance) expect(Number.isFinite(d)).toBe(true);
 });
 
-test('has at least 24 stars, and the constellation only joins stars', () => {
-  expect(town.spots.filter((s) => s.kind === 'star').length).toBeGreaterThanOrEqual(24);
-  expect(CONSTELLATION.length).toBeGreaterThan(20);
-  for (const pair of CONSTELLATION) for (const id of pair) expect(town.spots[id].kind).toBe('star');
-});
-
-test('no two spots hide behind each other', () => {
-  for (const a of town.spots) {
-    for (const b of town.spots) {
+test('no two spots hide behind each other from the camera', () => {
+  const seen = town.spots.map((s) => ({ id: s.id, u: s.x, v: s.y * Math.cos(VIEW_PITCH) - s.z * Math.sin(VIEW_PITCH) }));
+  for (const a of seen) {
+    for (const b of seen) {
       if (a.id < b.id) {
-        const gap = Math.hypot(a.x - b.x, a.y - b.y);
+        const gap = Math.hypot(a.u - b.u, a.v - b.v);
         expect(gap, `spots ${a.id} and ${b.id}`).toBeGreaterThanOrEqual(0.16);
       }
     }
   }
 });
 
-test('every house has windows', () => {
+test('nine houses stand on the tray, each with at least 6 windows', () => {
+  expect(HOUSES.length).toBe(9);
   for (const h of HOUSES) {
-    expect(town.spots.filter((s) => s.house === h.id && s.kind === 'window').length).toBeGreaterThan(10);
+    expect(town.spots.filter((s) => s.house === h.id && s.kind === 'window').length).toBeGreaterThanOrEqual(6);
   }
+});
+
+test('no spot is hidden behind a house', () => {
+  const hidden = town.spots.filter((s) => hiddenByHouse(s.x, s.y, s.z, s.house)).map((s) => s.id);
+  expect(hidden).toEqual([]);
+});
+
+test('every spot is on the tray', () => {
+  for (const s of town.spots) expect(Math.abs(s.x) + Math.abs(s.z)).toBeLessThanOrEqual(TRAY);
+});
+
+test('every window faces the camera', () => {
+  for (const s of town.spots) if (s.kind === 'window') expect(Math.cos(s.yaw)).toBeGreaterThan(0.3);
 });

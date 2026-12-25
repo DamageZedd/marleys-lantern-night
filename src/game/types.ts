@@ -2,7 +2,7 @@ export const BRANCHES = 5;
 export const TAIL_SLOT = 5;
 
 export type Color = 0 | 1 | 2 | 3 | 4 | 5;
-export type SpotKind = 'window' | 'bulb' | 'lantern' | 'star';
+export type SpotKind = 'window' | 'bulb' | 'lantern' | 'flower';
 
 export interface Spot {
   id: number;
@@ -11,6 +11,8 @@ export interface Spot {
   x: number;
   y: number;
   z: number;
+  /** Which way it faces, in radians. 0 faces the camera. */
+  yaw: number;
   neighbors: number[];
   house: number | null;
 }

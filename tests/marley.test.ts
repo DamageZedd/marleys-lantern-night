@@ -1,0 +1,37 @@
+import { expect, test } from 'vitest';
+import { KNOCK_MS, nextMood } from '../src/view/marley.ts';
+import type { Mood } from '../src/view/marley.ts';
+
+test('a knock takes 350 ms and then returns to idle', () => {
+  expect(KNOCK_MS).toBe(350);
+  expect(nextMood('knock', 349, 'idle', null)).toBe('knock');
+  expect(nextMood('knock', 350, 'idle', null)).toBe('idle');
+});
+
+test('a finished knock returns to worried while the tail is full', () => {
+  expect(nextMood('knock', 350, 'worried', null)).toBe('worried');
+});
+
+test('a knock interrupts everything, including another knock', () => {
+  const moods: Mood[] = ['idle', 'worried', 'pet', 'zoomies', 'knock', 'yawn', 'curl'];
+  for (const mood of moods) expect(nextMood(mood, 10, 'idle', 'knock')).toBe('knock');
+});
+
+test('resting follows the tail when nothing else is happening', () => {
+  expect(nextMood('idle', 5, 'worried', null)).toBe('worried');
+  expect(nextMood('worried', 5, 'idle', null)).toBe('idle');
+});
+
+test('yawning and curling up hold until something else is asked for', () => {
+  for (const mood of ['yawn', 'curl'] as Mood[]) {
+    expect(nextMood(mood, 60_000, 'idle', null)).toBe(mood);
+    expect(nextMood(mood, 10, 'idle', 'idle')).toBe('idle');
+  }
+});
+
+test('petting and zoomies end by themselves', () => {
+  expect(nextMood('pet', 500, 'idle', null)).toBe('pet');
+  expect(nextMood('pet', 1200, 'idle', null)).toBe('idle');
+  expect(nextMood('zoomies', 1499, 'idle', null)).toBe('zoomies');
+  expect(nextMood('zoomies', 1500, 'idle', null)).toBe('idle');
+});
