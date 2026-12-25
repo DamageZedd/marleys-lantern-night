@@ -23,9 +23,9 @@ export function nextMood(current: Mood, elapsedMs: number, rest: 'idle' | 'worri
 const HOME = new Vector3(3.35, 0, -4.9);
 const FACE_JARS = -0.42;
 const POSES: Record<'sit' | 'alert' | 'sleep', { model: ModelName; height: number; turn: number }> = {
-  sit: { model: 'marley', height: 4.5, turn: FACE_JARS },
-  alert: { model: 'marley_alert', height: 4.1, turn: 0.1 },
-  sleep: { model: 'marley_sleep', height: 2.7, turn: -0.1 },
+  sit: { model: 'marley', height: 5.1, turn: FACE_JARS },
+  alert: { model: 'marley_alert', height: 4.6, turn: 0.1 },
+  sleep: { model: 'marley_sleep', height: 3.1, turn: -0.1 },
 };
 /** Fireflies sit along the raised tail. Given as shares of the alert model's width and height. */
 const TAIL: [number, number][] = [[-0.45, 0.97], [-0.42, 0.8], [-0.36, 0.64], [-0.38, 0.88], [-0.4, 0.72], [-0.3, 0.55]];
@@ -44,7 +44,7 @@ export class Cast {
   private pose = '';
   private kaitlyn: Mesh;
   private kaitlynLook: MeshStandardMaterial;
-  private kaitlynHeight = 7.6;
+  private kaitlynHeight = 8.5;
   private faces: Record<'smile' | 'wow' | 'worry', Texture>;
   private face = 'smile';
   private nod = 1;
@@ -57,7 +57,7 @@ export class Cast {
       mesh.rotation.y = p.turn;
       mesh.visible = false;
       // Black fur needs a soft edge of light to stand out at night.
-      rimLight(mesh.material, '#93a4e8', 0.5);
+      rimLight(mesh.material, '#93a4e8', 0.22);
       this.poses.set(name, mesh);
       this.marley.add(mesh);
     }
@@ -69,6 +69,9 @@ export class Cast {
     rimLight(kaitlyn.material, '#ffcf9a', 0.16);
     this.kaitlyn = kaitlyn;
     this.kaitlynLook = kaitlyn.material;
+    // Her picture already holds soft light and shade, so most of it shows as painted and little is lit again.
+    softLook(this.kaitlynLook, 0.58, 0.5);
+    kaitlyn.receiveShadow = false;
     stage.scene.add(kaitlyn);
 
     for (const [who, x, y, z, r] of [['marley', 3.35, 2, -4.6, 1.9], ['kaitlyn', -2.65, 3, -5.6, 2.6]] as const) {
@@ -123,7 +126,8 @@ export class Cast {
     const breath = Math.sin(time / 800) * 0.008;
     this.marley.scale.set(1 + squash * 0.6 - breath * 0.4, 1 - squash + breath, 1 + squash * 0.6);
     this.marley.position.copy(HOME);
-    this.marley.rotation.set(0, 0, 0);
+    // Leaning back a little shows more of the face to the camera above.
+    this.marley.rotation.set(-0.14, 0, 0);
     if (mood === 'knock') {
       // Marley pounces beside the jar, swats it, and springs back.
       const t = this.elapsed / KNOCK_MS;
@@ -153,13 +157,13 @@ export class Cast {
     const face = this.rest === 'worried' && mood !== 'happy' && mood !== 'wow' ? 'worry' : mood === 'wow' || mood === 'happy' ? 'wow' : mood === 'yawn' ? 'worry' : 'smile';
     if (face !== this.face) {
       this.face = face;
-      this.kaitlynLook.map = this.faces[face as 'smile'];
+      this.kaitlynLook.map = this.kaitlynLook.emissiveMap = this.faces[face as 'smile'];
       this.nod = 0;
     }
     this.nod = Math.min(1, this.nod + dt / 420);
     const bounce = Math.sin(this.nod * Math.PI);
     const cheer = mood === 'happy' ? Math.abs(Math.sin(this.elapsed / 190)) * Math.max(0, 1 - this.elapsed / 3000) : 0;
-    this.kaitlyn.rotation.set(0.1 + bounce * 0.05 + Math.sin(time / 2100) * 0.012, 0.3 + Math.sin(time / 2900) * 0.05, Math.sin(time / 2500) * 0.015);
+    this.kaitlyn.rotation.set(-0.2 + bounce * 0.05 + Math.sin(time / 2100) * 0.012, 0.3 + Math.sin(time / 2900) * 0.05, Math.sin(time / 2500) * 0.015);
     this.kaitlyn.position.y = -2.1 + bounce * 0.16 + cheer * 0.4 + Math.sin(time / 1100) * 0.02;
   }
 
@@ -169,6 +173,15 @@ export class Cast {
     this.pop = 0;
     for (const [key, mesh] of this.poses) mesh.visible = key === name;
   }
+}
+
+/** Shows a share of the picture as painted, and lights the rest softly. */
+function softLook(look: MeshStandardMaterial, painted: number, lit: number): void {
+  look.emissive.setScalar(painted);
+  look.emissiveMap = look.map;
+  look.color.setScalar(lit);
+  look.roughness = 1;
+  look.envMapIntensity = 0.4;
 }
 
 /** Adds a soft colored edge, as if lit from behind. */

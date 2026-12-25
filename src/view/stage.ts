@@ -4,7 +4,7 @@ import {
   DirectionalLight,
   HemisphereLight,
   Object3D,
-  PCFSoftShadowMap,
+  PCFShadowMap,
   PerspectiveCamera,
   PMREMGenerator,
   PointLight,
@@ -20,7 +20,7 @@ export type Hit = { column: number } | 'marley' | 'kaitlyn' | 'town' | null;
 
 /** The point the camera looks at, and how steeply it looks down. */
 const LOOK = new Vector3(0, 1.6, 0.6);
-const PITCH = (36 * Math.PI) / 180;
+const PITCH = (45 * Math.PI) / 180;
 const FOV = 26;
 /** Points that must always be on screen: the tray corners, the jars, and the tops of the heads. */
 export const FRAME: [number, number, number][] = [
@@ -112,7 +112,7 @@ export class Stage {
     renderer.toneMapping = ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.12;
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = PCFSoftShadowMap;
+    renderer.shadowMap.type = PCFShadowMap;
     this.renderer = renderer;
     const { scene } = this;
     scene.background = new Color('#17121f');
@@ -149,9 +149,9 @@ export class Stage {
 
   /** The village lights up the whole room as it wakes. `share` runs from 0 to 1. */
   setGlow(share: number): void {
-    this.warmth.intensity = 10 + share * 150;
-    this.key.intensity = 1.7 + share * 1.3;
-    this.hemisphere.intensity = 0.75 + share * 0.55;
+    this.warmth.intensity = 10 + share * 38;
+    this.key.intensity = 1.7 + share * 0.6;
+    this.hemisphere.intensity = 0.75 + share * 0.25;
   }
 
   shake(): void {

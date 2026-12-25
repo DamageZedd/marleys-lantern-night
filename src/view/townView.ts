@@ -67,6 +67,10 @@ export class TownView {
   private darkFor = 0;
   private time = 0;
   private rise = 0;
+  /** Lanterns stay big enough to read when the village is large. */
+  private orbScale = 1;
+  /** Many lights together would wash out the colors, so each one shines less in a big village. */
+  private shareOfLight = 1;
   private matrix = new Matrix4();
   private position = new Vector3();
   private size = new Vector3();
@@ -90,6 +94,8 @@ export class TownView {
     this.level = level;
     this.scale = REACH / (level.village.half * Math.SQRT2 * 1.06);
     this.root.scale.setScalar(this.scale);
+    this.orbScale = Math.min(1.7, Math.max(1, 0.95 / this.scale));
+    this.shareOfLight = Math.min(1, Math.sqrt(9 / level.town.spots.length));
     this.rise = 0;
     this.buildTray();
     this.buildTown();
@@ -187,24 +193,24 @@ export class TownView {
     const ready = this.ready[i];
     const flash = this.flash[i];
     const pulse = ready * (0.5 + 0.5 * Math.sin(this.time / 210 + i * 0.4));
-    const grow = 0.74 + ready * 0.3 + lit * 0.2 + pulse * 0.1 + flash * 0.65 + this.hint[i] * 0.42;
+    const grow = (0.86 + ready * 0.26 + lit * 0.12 + pulse * 0.1 + flash * 0.6 + this.hint[i] * 0.4) * this.orbScale;
     const y = s.y + (ready * Math.abs(Math.sin(this.time / 420 + i)) + this.hint[i]) * 0.07;
 
-    // Asleep lanterns are gray, ready ones show their color, and lit ones shine.
+    // Asleep lanterns show a dim color, ready ones their full color, and lit ones shine.
     this.matrix.compose(this.position.set(s.x, y, s.z), this.turn, this.size.setScalar(grow));
     this.orbs.setMatrixAt(i, this.matrix);
-    this.color.copy(this.gray).lerp(base, Math.max(lit, 0.16 + ready * 0.84)).multiplyScalar(0.62 + ready * 0.5 + lit * 1.5 + flash * 1.5);
+    this.color.copy(this.gray).lerp(base, Math.max(lit, 0.55 + ready * 0.45)).multiplyScalar(0.66 + ready * 0.5 + lit * 0.42 + flash * 1.2);
     this.orbs.setColorAt(i, this.color);
 
     const shine = (lit * 1.55 + pulse * 0.75 + this.hint[i] * 1.2 + flash * 2.2) * (1 + 0.05 * Math.sin(this.time / 330 + i * 1.7));
     this.matrix.compose(this.position.set(s.x + 0.12, y + 0.05, s.z + 0.12), this.faceCamera, this.size.setScalar(0.9 + shine * 0.95));
     this.glows.setMatrixAt(i, this.matrix);
-    this.color.copy(base).multiplyScalar(lit * 0.62 + pulse * 0.3 + this.hint[i] * 0.7 + flash);
+    this.color.copy(base).multiplyScalar(lit * 0.55 * this.shareOfLight + pulse * 0.25 + this.hint[i] * 0.7 + flash * 0.8);
     this.glows.setColorAt(i, this.color);
 
     this.matrix.compose(this.position.set(s.x, 0.035, s.z), this.flat, this.size.setScalar(2.9 * (lit + flash * 0.5) + 0.001));
     this.halos.setMatrixAt(i, this.matrix);
-    this.color.copy(base).lerp(this.colors[1], 0.45).multiplyScalar(lit * 0.42 + flash * 0.3);
+    this.color.copy(base).lerp(this.colors[1], 0.45).multiplyScalar(lit * 0.4 * this.shareOfLight + flash * 0.25);
     this.halos.setColorAt(i, this.color);
 
     const mark = this.marks[s.color];
@@ -291,6 +297,8 @@ export class TownView {
     }
     const leaves = this.models.tree.material.clone();
     leaves.color.set(TINTS[village.season]);
+    // Snow brightens the leaves.
+    if (village.season === 'winter') leaves.emissive.set('#5d7488');
     for (const t of village.trees) {
       const mesh = t.pine ? pine(village.season, t.size) : copy(this.models.tree, 2.25 * t.size);
       if (!t.pine) (mesh as Mesh).material = leaves;
