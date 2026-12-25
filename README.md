@@ -4,9 +4,11 @@ A cozy one-tap puzzle game for Android. Marley the cat knocks over jars of firef
 
 ## How to play
 
-- Tap one of the three front jars. Its fireflies light every spot of their color that touches a light already on.
+- Tap one of the three front jars. Its fireflies light lanterns of their own color that are close to a light already on.
+- Hold a jar to see where its fireflies would go.
 - Fireflies with nowhere to go wait on one of five branches. New light can free them and start a chain.
 - When the branches are full, the next group sits on Marley's tail. One more group after that, and the town goes dark.
+- Levels never end. Each one is a new village and they get harder. The season changes every five levels.
 - Paws: 1 for finishing, 2 for never using the tail, 3 for never having more than three groups waiting.
 
 ## Commands
@@ -16,7 +18,7 @@ A cozy one-tap puzzle game for Android. Marley the cat knocks over jars of firef
 | `npm run dev` | Play in a browser at http://localhost:5173 |
 | `npm test` | Run all tests |
 | `npm run build` | Type check and build |
-| `node tools/find-jars.ts` | Find fair jar orders after changing the village |
+| `python tools/pack.py <names>` | Pack finished models from `C:\ModelLab` into `public/models` |
 
 ## Build the Android app
 
@@ -31,6 +33,8 @@ The app is written to `app\build\outputs\apk\debug\app-debug.apk`. If you change
 
 ## Where things are
 
-- `src/game`: rules, village layout, jar orders, and the computer players that check fairness. No graphics.
-- `src/view`: the 3D scene. Each picture is shaped into a 3D surface by a depth map.
-- `art/cut.mjs` and `art/finish.mjs`: turn the reference pictures into `public/art`.
+- `src/game`: rules, endless levels, village layouts, and the computer players that check fairness. No graphics.
+- `src/view`: the 3D scene, built from the models in `public/models`.
+- `src/main.ts` connects the rules, the scene, the sound and the menus (`src/ui.ts`).
+- `tools/models`: copies of the scripts that made the models. They run in `C:\ModelLab`, which holds the Python setup, the sculpting model and the pictures: `sculpt.py`, then `export.py`, then `tex.py` with a file from `jobs`, then `tools/pack.py`.
+- `art`: scripts from version 1, which used flat pictures (git tag `v1-pictures`).

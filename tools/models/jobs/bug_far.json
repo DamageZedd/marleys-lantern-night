@@ -1,0 +1,1 @@
+{"views": [{"image": "bug"}], "faces": 1400, "size": 512, "edge": 6, "rough": 0.85, "normal_weight": 0.35, "name": "bug_far", "mesh": "bug_42.ply"}

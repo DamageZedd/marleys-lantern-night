@@ -1,0 +1,1 @@
+{"views": [{"image": "branch2"}], "faces": 4000, "size": 512, "edge": 6, "rough": 0.85, "normal_weight": 0.35, "name": "branch", "mesh": "branch2_42.ply", "reject": "(lum > .85)"}

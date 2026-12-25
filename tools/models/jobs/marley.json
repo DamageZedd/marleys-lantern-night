@@ -1,0 +1,1 @@
+{"name":"marley","mesh":"marley_f_42.ply","faces":18000,"size":1024,"rough":0.6,"edge":4,"normal_weight":0.2,"views":[{"image":"marley_f","yaw":0,"pitch":0},{"image":"marley_b","yaw":180,"pitch":0,"power":0.5}],"from":"lum < 0.2"}

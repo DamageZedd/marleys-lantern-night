@@ -1,0 +1,1 @@
+{"views": [{"image": "tree"}], "faces": 4500, "size": 512, "edge": 6, "rough": 0.85, "normal_weight": 0.35, "name": "tree", "mesh": "tree_42.ply", "reject": "(lum > .72) | (abs(g - b) < .06) & (lum > .5)"}

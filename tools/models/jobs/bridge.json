@@ -1,0 +1,1 @@
+{"views": [{"image": "bridge"}], "faces": 5000, "size": 1024, "edge": 6, "rough": 0.85, "normal_weight": 0.35, "name": "bridge", "mesh": "bridge_42.ply", "reject": "(lum > .62) & (r - b < .16)"}

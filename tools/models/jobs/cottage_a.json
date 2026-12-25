@@ -1,0 +1,1 @@
+{"views": [{"image": "cottage_a"}], "faces": 9000, "size": 1024, "edge": 6, "rough": 0.85, "normal_weight": 0.35, "name": "cottage_a", "mesh": "cottage_a_42.ply", "reject": "(lum > .93)"}
