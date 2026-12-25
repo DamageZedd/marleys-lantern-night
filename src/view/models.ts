@@ -11,7 +11,7 @@ import {
 
 export type ModelName =
   | 'kaitlyn' | 'marley' | 'marley_alert' | 'marley_sleep'
-  | 'cottage_a' | 'cottage_b' | 'tree' | 'bridge' | 'lamp' | 'branch' | 'bug_far';
+  | 'cottage_a' | 'cottage_b' | 'tree' | 'bush' | 'bridge' | 'lamp' | 'branch' | 'bug_far';
 
 export interface Model {
   geometry: BufferGeometry;
@@ -21,7 +21,7 @@ export interface Model {
 }
 
 const NAMES: ModelName[] = [
-  'kaitlyn', 'marley', 'marley_alert', 'marley_sleep', 'cottage_a', 'cottage_b', 'tree', 'bridge', 'lamp', 'branch', 'bug_far',
+  'kaitlyn', 'marley', 'marley_alert', 'marley_sleep', 'cottage_a', 'cottage_b', 'tree', 'bush', 'bridge', 'lamp', 'branch', 'bug_far',
 ];
 const ROUGH: Partial<Record<ModelName, number>> = { kaitlyn: 0.62, marley: 0.55, marley_alert: 0.55, marley_sleep: 0.55, bug_far: 0.4 };
 

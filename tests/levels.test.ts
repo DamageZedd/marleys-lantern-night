@@ -85,3 +85,18 @@ describe.each([1, 2, 3, 4, 5, 7, 9, 12, 15, 18, 22, 27, 35, 50, 90, 200])('level
     expect(winRate(town, columns, carefulPick, 200, 3)).toBeGreaterThanOrEqual(0.55);
   });
 });
+
+test('a level is ready at once, however far the player gets', () => {
+  // Phones are several times slower than the computer that runs this.
+  for (const n of [30, 299, 600, 601, 5000]) {
+    const start = performance.now();
+    level(n);
+    expect(performance.now() - start, `level ${n}`).toBeLessThan(400);
+  }
+});
+
+test.each([601, 777, 5000])('level %i, past the prepared list, is still fair', (n) => {
+  const { town, columns } = level(n);
+  expect(solve(town, columns, 3, 20_000)).not.toBeNull();
+  expect(winRate(town, columns, carefulPick, 200, 3)).toBeGreaterThanOrEqual(0.55);
+});

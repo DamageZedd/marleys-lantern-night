@@ -2,6 +2,7 @@ import {
   AdditiveBlending,
   BoxGeometry,
   BufferAttribute,
+  BufferGeometry,
   Color,
   ConeGeometry,
   CylinderGeometry,
@@ -32,7 +33,7 @@ import { glowTexture, HEX, symbolTexture } from './symbols.ts';
 
 /** Half the diagonal of the tray in the scene, whatever the size of the village. */
 const REACH = 5.35;
-const TRAY_TOP = 0.72;
+const TRAY_TOP = 1.05;
 const ORB = 0.3;
 const WOOD = toLazy(() => toTexture(wood('#8a5530', '#3f2210', 3, 8), 1));
 const TINTS: Record<Season, string> = { spring: '#ffd9ee', summer: '#ffffff', autumn: '#ffb060', winter: '#dff0ff' };
@@ -193,19 +194,19 @@ export class TownView {
     const ready = this.ready[i];
     const flash = this.flash[i];
     const pulse = ready * (0.5 + 0.5 * Math.sin(this.time / 210 + i * 0.4));
-    const grow = (0.86 + ready * 0.26 + lit * 0.12 + pulse * 0.1 + flash * 0.6 + this.hint[i] * 0.4) * this.orbScale;
+    const grow = (0.8 + ready * 0.14 + lit * 0.3 + pulse * 0.08 + flash * 0.6 + this.hint[i] * 0.4) * this.orbScale;
     const y = s.y + (ready * Math.abs(Math.sin(this.time / 420 + i)) + this.hint[i]) * 0.07;
 
     // Asleep lanterns show a dim color, ready ones their full color, and lit ones shine.
     this.matrix.compose(this.position.set(s.x, y, s.z), this.turn, this.size.setScalar(grow));
     this.orbs.setMatrixAt(i, this.matrix);
-    this.color.copy(this.gray).lerp(base, Math.max(lit, 0.55 + ready * 0.45)).multiplyScalar(0.66 + ready * 0.5 + lit * 0.42 + flash * 1.2);
+    this.color.copy(this.gray).lerp(base, Math.max(lit, 0.4 + ready * 0.6)).multiplyScalar(0.6 + ready * 0.28 + lit * 0.75 + flash * 1.2);
     this.orbs.setColorAt(i, this.color);
 
     const shine = (lit * 1.55 + pulse * 0.75 + this.hint[i] * 1.2 + flash * 2.2) * (1 + 0.05 * Math.sin(this.time / 330 + i * 1.7));
     this.matrix.compose(this.position.set(s.x + 0.12, y + 0.05, s.z + 0.12), this.faceCamera, this.size.setScalar(0.9 + shine * 0.95));
     this.glows.setMatrixAt(i, this.matrix);
-    this.color.copy(base).multiplyScalar(lit * 0.55 * this.shareOfLight + pulse * 0.25 + this.hint[i] * 0.7 + flash * 0.8);
+    this.color.copy(base).multiplyScalar(lit * Math.max(0.36, 0.55 * this.shareOfLight) + pulse * 0.14 + this.hint[i] * 0.7 + flash * 0.8);
     this.glows.setColorAt(i, this.color);
 
     this.matrix.compose(this.position.set(s.x, 0.035, s.z), this.flat, this.size.setScalar(2.9 * (lit + flash * 0.5) + 0.001));
@@ -244,13 +245,13 @@ export class TownView {
     const grass = new Mesh(land, new MeshStandardMaterial({ map: toTexture(ground(village, number)), roughness: 0.95 }));
     grass.receiveShadow = true;
 
-    const soil = new Mesh(new BoxGeometry(size, 0.5, size), new MeshStandardMaterial({ color: village.season === 'winter' ? '#8d8391' : '#6b4527', roughness: 1 }));
-    soil.position.y = -0.5;
+    // A slice of soil shows under the grass, and follows the bed of the stream.
+    const soil = new Mesh(soilEdge(position, N + 1), new MeshStandardMaterial({ vertexColors: true, roughness: 1, side: 2 }));
+    soil.receiveShadow = true;
     const frame = new MeshStandardMaterial({ map: WOOD(), roughness: 0.48 });
-    this.built.add(grass);
-    this.root.add(soil);
+    this.built.add(grass, soil);
     const down = -TRAY_TOP / this.scale;
-    for (const [height, wide, y] of [[0.34, 0.62, down + 0.17], [0.2, 0.42, down + 0.42], [0.14, 0.24, -0.62]] as const) {
+    for (const [height, wide, y] of [[0.34, 0.62, down + 0.17], [0.2, 0.42, down + 0.42], [0.14, 0.24, -0.74]] as const) {
       const step = new Mesh(new RoundedBoxGeometry(size + wide, height, size + wide, 4, 0.07), frame);
       step.position.y = Math.min(y, -0.5);
       step.castShadow = step.receiveShadow = true;
@@ -258,7 +259,7 @@ export class TownView {
     }
 
     if (flow.length) {
-      const surface = new PlaneGeometry(size - 0.02, size - 0.02).rotateX(-Math.PI / 2);
+      const surface = new BoxGeometry(size - 0.02, 0.3, size - 0.02).translate(0, -0.15, 0);
       const ripples = toTexture(ripple(), 2.4);
       ripples.colorSpace = '';
       this.water = new MeshStandardMaterial({
@@ -299,6 +300,9 @@ export class TownView {
     leaves.color.set(TINTS[village.season]);
     // Snow brightens the leaves.
     if (village.season === 'winter') leaves.emissive.set('#5d7488');
+    const shrubs = this.models.bush.material.clone();
+    shrubs.color.copy(leaves.color);
+    shrubs.emissive.copy(leaves.emissive);
     for (const t of village.trees) {
       const mesh = t.pine ? pine(village.season, t.size) : copy(this.models.tree, 2.25 * t.size);
       if (!t.pine) (mesh as Mesh).material = leaves;
@@ -326,8 +330,9 @@ export class TownView {
       if (i % 4 === 0) {
         // A bush is the crown of a tree, with its trunk below the ground.
         const height = 1 + random() * 0.4;
-        const bush = copy(this.models.tree, height);
-        bush.material = leaves;
+        const bush = copy(this.models.bush, height);
+        bush.material = shrubs;
+        bush.castShadow = false;
         bush.position.set(x, -height * 0.46, z);
         bush.rotation.y = Math.PI / 4;
         this.built.add(bush);
@@ -472,6 +477,41 @@ function pine(season: Season, size: number): Group {
   });
   tree.scale.setScalar(size * 1.05);
   return tree;
+}
+
+/** The four cut sides of the ground, from the edge of the grass down to the tray, in bands of soil. */
+function soilEdge(land: BufferAttribute, n: number): BufferGeometry {
+  const points: number[] = [];
+  const shades: number[] = [];
+  const index: number[] = [];
+  const bands: [number, string][] = [[0, '#6f9a3c'], [0.07, '#5f8433'], [0.08, '#7a5230'], [0.3, '#684326'], [0.62, '#4d301b']];
+  const shade = new Color();
+  const sides = [(i: number) => i, (i: number) => (n - 1) * n + i, (i: number) => i * n, (i: number) => i * n + n - 1];
+  for (const side of sides) {
+    const first = points.length / 3;
+    for (let i = 0; i < n; i++) {
+      const v = side(i);
+      const top = land.getY(v) + 0.05;
+      for (const [down, color] of bands) {
+        const wave = down > 0.1 ? Math.sin(i * 0.31 + down * 9) * 0.03 : 0;
+        points.push(land.getX(v), Math.max(-0.8, top - down * (down > 0.6 ? 1.4 : 1) + wave), land.getZ(v));
+        shade.set(color);
+        shades.push(shade.r, shade.g, shade.b);
+      }
+      if (i === 0) continue;
+      for (let b = 0; b < bands.length - 1; b++) {
+        const here = first + i * bands.length + b;
+        const back = here - bands.length;
+        index.push(back, here, back + 1, here, here + 1, back + 1);
+      }
+    }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(points), 3));
+  g.setAttribute('color', new BufferAttribute(new Float32Array(shades), 3));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return g;
 }
 
 /** A normal map of soft ripples. */

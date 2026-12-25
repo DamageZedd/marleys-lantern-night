@@ -4,12 +4,13 @@ import {
   DynamicDrawUsage,
   InstancedMesh,
   Matrix4,
-
+  Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
   PlaneGeometry,
   Quaternion,
   Scene,
+  SphereGeometry,
   Sprite,
   SpriteMaterial,
   Vector3,
@@ -78,6 +79,8 @@ export class Fireflies {
   constructor(scene: Scene, models: Models, camera: Camera) {
     this.camera = camera;
     this.bugScale = 1 / models.bug_far.size[1];
+    const leafShape = new SphereGeometry(0.17, 12, 8).scale(1, 0.16, 0.5).translate(0.15, 0, 0);
+    const leafLook = new MeshStandardMaterial({ color: '#6fae3a', roughness: 0.7 });
     for (let i = 0; i < BRANCHES; i++) {
       const branch = copy(models.branch, 0.62, true);
       branch.scale.setScalar(1.92 / models.branch.size[0]);
@@ -87,6 +90,14 @@ export class Fireflies {
       branch.material.emissiveIntensity = 0;
       this.warning.push(branch.material);
       scene.add(branch);
+      // Three leaves at the thin end, as on the reference sheet.
+      for (const [x, y, turn, tilt] of [[0.62, 0.3, 0.7, 0.75], [0.84, 0.3, -0.5, 0.6], [0.72, 0.06, -1.3, 0.1]]) {
+        const leaf = new Mesh(leafShape, leafLook);
+        leaf.position.set(SLOT_X[i] + x, y, SLOT_Z + 0.06);
+        leaf.rotation.set(0.5, turn, tilt);
+        leaf.castShadow = true;
+        scene.add(leaf);
+      }
     }
     this.glows = new InstancedMesh(
       new PlaneGeometry(1, 1),

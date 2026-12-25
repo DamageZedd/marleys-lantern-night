@@ -224,6 +224,7 @@ async function start(): Promise<void> {
     showProgress();
     guide();
     if (number === 1) ui!.tip('Tap a glowing jar!');
+    else if (number === 4) teach('peek', 'Not sure? Hold a jar to peek at where its fireflies go.', 6000);
     else if (number === 2) teach('color', 'Fireflies only light lanterns of their own color.', 5000);
   }
 

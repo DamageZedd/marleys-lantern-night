@@ -3,6 +3,7 @@ import { rng, shuffle } from './random.ts';
 import { makeTown, tap } from './rules.ts';
 import type { Color, GameState, Jar, Spot, Town } from './types.ts';
 import { makeVillage } from './village.ts';
+import { VARIANTS } from './variants.ts';
 import type { Season, Village } from './village.ts';
 
 export interface Level {
@@ -121,24 +122,30 @@ function miss(l: Level, games: number): number {
   return off + weak * 2;
 }
 
-const made = new Map<number, Level>();
-
-/** Builds a level. It tries several towns and keeps the first that is fair and hard enough. */
-export function level(number: number): Level {
-  const known = made.get(number);
-  if (known) return known;
-  let best: { level: Level; miss: number } | null = null;
-  for (let variant = 0; variant < TRIES || !best; variant++) {
+/** Tries several towns and returns the first that is fair and hard enough, or the closest to it. */
+export function findVariant(number: number, tries = TRIES, games = 120): number {
+  let best = { variant: -1, miss: Infinity };
+  for (let variant = 0; variant < tries || best.variant < 0; variant++) {
     if (variant >= TRIES * 5) throw new Error(`No fair town found for level ${number}`);
     const candidate = attempt(number, variant);
     if (candidate.town.spots.length < shape(number).lights * 0.75) continue;
     if (new Set(candidate.town.spots.map((s) => s.color)).size < shape(number).colors) continue;
-    const score = miss(candidate, 120);
-    if (score < (best?.miss ?? Infinity)) best = { level: candidate, miss: score };
-    if (best?.miss === 0) break;
+    const score = miss(candidate, games);
+    if (score < best.miss) best = { variant, miss: score };
+    if (best.miss === 0) break;
   }
-  made.set(number, best!.level);
-  return best!.level;
+  return best.variant;
+}
+
+const made = new Map<number, Level>();
+
+/** Builds a level. The search for a good town was done ahead of time for the listed levels, and is short for the rest. */
+export function level(number: number): Level {
+  const known = made.get(number);
+  if (known) return known;
+  const built = attempt(number, VARIANTS[number - 1] ?? findVariant(number, 6, 24));
+  made.set(number, built);
+  return built;
 }
 
 /** The lanterns that tapping a jar would light, in order. */

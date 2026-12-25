@@ -5,7 +5,7 @@ A cozy one-tap puzzle game for Android. Marley the cat knocks over jars of firef
 ## How to play
 
 - Tap one of the three front jars. Its fireflies light lanterns of their own color that are close to a light already on.
-- Hold a jar to see where its fireflies would go.
+- Hold a jar to see where its fireflies would go. Letting go after a hold does not use a turn.
 - Fireflies with nowhere to go wait on one of five branches. New light can free them and start a chain.
 - When the branches are full, the next group sits on Marley's tail. One more group after that, and the town goes dark.
 - Levels never end. Each one is a new village and they get harder. The season changes every five levels.
@@ -18,6 +18,7 @@ A cozy one-tap puzzle game for Android. Marley the cat knocks over jars of firef
 | `npm run dev` | Play in a browser at http://localhost:5173 |
 | `npm test` | Run all tests |
 | `npm run build` | Type check and build |
+| `node tools/find-levels.ts` | Find a fair town for each of the first 600 levels again, after changing villages, levels or rules (about 6 minutes) |
 | `python tools/pack.py <names>` | Pack finished models from `C:\ModelLab` into `public/models` |
 
 ## Build the Android app

@@ -30,6 +30,8 @@ const TAP_SLOP_PX = 14;
 const MAX_YAW = 0.42;
 const MAX_PITCH = 0.16;
 const SLOW_FRAME_MS = 24;
+/** A finger that rests this long is only looking, so lifting it is not a tap. */
+const PEEK_MS = 450;
 
 export interface Fit {
   distance: number;
@@ -94,12 +96,13 @@ export class Stage {
   private canvas: HTMLCanvasElement;
   private fit: Fit = { distance: 40, shift: 0 };
   private targets: Object3D[] = [];
-  private pointers = new Map<number, { x: number; y: number; hit: Hit; dragged: boolean }>();
+  private pointers = new Map<number, { x: number; y: number; hit: Hit; dragged: boolean; at: number }>();
   private turn = { yaw: 0, pitch: 0 };
   private time = 0;
   private slowFor = 0;
   private averageFrame = 16;
   private shakeFor = 0;
+  private frames = 0;
   private hemisphere = new HemisphereLight('#a9b6ff', '#5a3c28', 0.9);
   private key = new DirectionalLight('#ffd7a3', 2.3);
   private moon = new DirectionalLight('#7f9bff', 1.1);
@@ -172,12 +175,13 @@ export class Stage {
         skip: (ms: number) => {
           for (let t = 0; t < ms; t += 16) frame(16);
           this.moveCamera(0);
-          this.renderer.render(this.scene, this.camera);
+          this.draw();
         },
         view: (yaw: number, pitch: number) => {
           placeCamera(this.camera, this.fit, window.innerWidth / window.innerHeight, yaw, pitch);
           this.renderer.render(this.scene, this.camera);
         },
+        slowShadows: (on: boolean) => (this.renderer.shadowMap.autoUpdate = !on),
         info: () => ({ ...this.renderer.info.render, ...this.renderer.info.memory }),
       });
     }
@@ -187,15 +191,20 @@ export class Stage {
       this.adaptQuality(dt);
       this.moveCamera(Math.min(dt, 50));
       frame(dt);
-      this.renderer.render(this.scene, this.camera);
+      this.draw();
     });
+  }
+
+  private draw(): void {
+    if (this.frames++ % 4 === 0) this.renderer.shadowMap.needsUpdate = true;
+    this.renderer.render(this.scene, this.camera);
   }
 
   private listen(): void {
     const { canvas, pointers } = this;
     canvas.addEventListener('pointerdown', (e) => {
       const hit = this.pick(e.clientX, e.clientY);
-      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, hit, dragged: false });
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, hit, dragged: false, at: e.timeStamp });
       this.onHold(hit);
     });
     canvas.addEventListener('pointermove', (e) => {
@@ -214,7 +223,7 @@ export class Stage {
       pointers.delete(e.pointerId);
       if (!p || p.dragged) return;
       this.onHold(null);
-      if (tapped) this.onTap(p.hit);
+      if (tapped && e.timeStamp - p.at < PEEK_MS) this.onTap(p.hit);
     };
     canvas.addEventListener('pointerup', (e) => end(e, true));
     canvas.addEventListener('pointercancel', (e) => end(e, false));
@@ -254,6 +263,6 @@ export class Stage {
     if (this.slowFor < 2000) return;
     this.slowFor = 0;
     if (this.renderer.getPixelRatio() > 1.25) this.renderer.setPixelRatio(1.25);
-    else this.renderer.shadowMap.autoUpdate = false;
+    else this.renderer.shadowMap.autoUpdate = false; // from now on, shadows move every few frames
   }
 }

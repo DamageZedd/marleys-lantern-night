@@ -71,7 +71,7 @@ export class Cast {
     this.kaitlynLook = kaitlyn.material;
     // Her picture already holds soft light and shade, so most of it shows as painted and little is lit again.
     softLook(this.kaitlynLook, 0.58, 0.5);
-    kaitlyn.receiveShadow = false;
+    kaitlyn.receiveShadow = kaitlyn.castShadow = false;
     stage.scene.add(kaitlyn);
 
     for (const [who, x, y, z, r] of [['marley', 3.35, 2, -4.6, 1.9], ['kaitlyn', -2.65, 3, -5.6, 2.6]] as const) {
