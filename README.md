@@ -20,12 +20,14 @@ A cozy one-tap puzzle game for Android. Marley the cat knocks over jars of firef
 
 ## Build the Android app
 
-The tools are in `D:\Android`. In PowerShell:
+Java is in `D:\Android\jdk`. The Android tools and a working copy of the project are in `C:\AndroidBuild`, because drive D is a USB hard drive and makes builds many times slower. In PowerShell, from this folder:
 
-    $env:JAVA_HOME='D:\Android\jdk'; $env:ANDROID_HOME='D:\Android\sdk'; $env:GRADLE_USER_HOME='D:\Android\gradle'
-    npm run build; npx cap sync android; cd android; .\gradlew.bat assembleDebug
+    npx tsc; npx vite build --outDir C:/AndroidBuild/dist --emptyOutDir
+    robocopy C:\AndroidBuild\dist C:\AndroidBuild\project\android\app\src\main\assets\public /MIR
+    $env:JAVA_HOME='D:\Android\jdk'; $env:ANDROID_HOME='C:\AndroidBuild\sdk'; $env:GRADLE_USER_HOME='C:\AndroidBuild\gradle'
+    cd C:\AndroidBuild\project\android; .\gradlew.bat assembleDebug
 
-The app is written to `android/app/build/outputs/apk/debug/app-debug.apk`.
+The app is written to `app\build\outputs\apk\debug\app-debug.apk`. If you change anything in this folder's `android` directory, copy it to the working copy too.
 
 ## Where things are
 
