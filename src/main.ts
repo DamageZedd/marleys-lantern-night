@@ -35,11 +35,11 @@ function storage(): Storage | null {
 async function start(): Promise<void> {
   let ui: Ui | null = null;
   const showLoading = (share: number): void => document.querySelector('#load i')?.setAttribute('style', `width:${Math.round(share * 100)}%`);
-  const [{ models, faces }] = await Promise.all([loadModels(showLoading), document.fonts.load('700 40px Fredoka').catch(() => [])]);
+  const [{ models, kaitlyn }] = await Promise.all([loadModels(showLoading), document.fonts.load('700 40px Fredoka').catch(() => [])]);
   const stage = new Stage(document.querySelector<HTMLCanvasElement>('#game')!);
   const { scene } = stage;
   room(scene, models);
-  const cast = new Cast(stage, models, faces);
+  const cast = new Cast(stage, models, kaitlyn);
   const village = new TownView(scene, models);
   const jars = new JarsView(scene, models);
   const flies = new Fireflies(scene, models, stage.camera);
@@ -99,10 +99,9 @@ async function start(): Promise<void> {
     ui!.tip(text, ms);
   }
 
-  /** Lights up what can be done next: lanterns within reach, and jars worth tapping. */
+  /** Marks the jars worth tapping. */
   function guide(): void {
     const playing = state.status === 'playing';
-    village.showReady(state);
     const useful = [0, 1, 2].map((c) => playing && state.columns[c].length > 0 && preview(current.town, state, c).length > 0);
     jars.setUseful(useful);
     const helping = playing && (current.number === 1 || (current.number <= 3 && taps === 0));
@@ -130,7 +129,6 @@ async function start(): Promise<void> {
   function show(event: GameEvent): void {
     switch (event.type) {
       case 'pour':
-        chain = 0;
         flies.sparkle(jars.mouth(event.column, point), event.jar.color, 16);
         stage.shake();
         break;
@@ -143,6 +141,8 @@ async function start(): Promise<void> {
           const from = event.from;
           showWaiting(waiting.map((g) => (g.slot === from ? { ...g, count: g.count - 1 } : g)).filter((g) => g.count > 0));
         }
+        // A later tap starts counting again.
+        if (event.chain < chain) chain = event.chain;
         if (event.chain > chain) {
           chain = event.chain;
           teach('chain', 'New light set the waiting fireflies free!');

@@ -28,8 +28,8 @@ export function room(scene: Scene, models: Models): void {
   };
 
   const top = toTexture(wood('#b06a3a', '#4c2611', 7, 21));
-  const table = new Mesh(new BoxGeometry(30, 0.6, 21), new MeshStandardMaterial({ map: top, roughness: 0.42 }));
-  table.position.set(0, -0.3, 6.2);
+  const table = new Mesh(new BoxGeometry(30, 0.6, 22.2), new MeshStandardMaterial({ map: top, roughness: 0.42 }));
+  table.position.set(0, -0.3, 5.6);
   table.receiveShadow = true;
   scene.add(table);
 
@@ -38,10 +38,15 @@ export function room(scene: Scene, models: Models): void {
   back.position.set(0, 6, -17);
   scene.add(back);
   const floor = new Mesh(new PlaneGeometry(60, 40).rotateX(-Math.PI / 2), new MeshStandardMaterial({ map: toTexture(wood('#5b3a2a', '#24130c', 9, 5), 2), roughness: 0.8 }));
-  floor.position.set(0, -7, -4);
+  floor.position.set(0, -6.9, -4);
   scene.add(floor);
   const trim = new MeshStandardMaterial({ color: '#cbb9b0', roughness: 0.7 });
   const oak = new MeshStandardMaterial({ map: toTexture(wood('#8b5a38', '#3c1f10', 4, 9)), roughness: 0.6 });
+
+  // Kaitlyn's chair.
+  for (const x of [-4.75, -1.25]) box(0.42, 12.6, 0.42, oak, x, -0.7, -8.9, 0.12);
+  for (const y of [1.2, 2.9, 4.6]) box(3.3, 0.85, 0.24, oak, -3, y, -8.9, 0.1);
+  box(3.9, 0.4, 3.9, oak, -3, -3.75, -7.1, 0.15);
 
   // A window with the night outside.
   const night = canvas(256, 384);

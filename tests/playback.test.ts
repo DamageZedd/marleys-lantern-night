@@ -19,58 +19,69 @@ function recorder() {
   return { seen, playback, run };
 }
 
-test('the jar tips at once and the first firefly lands after 800 ms', () => {
+test('the jar tips at once and the first firefly lands after 1550 ms', () => {
   const { seen, playback, run } = recorder();
   playback.push([pour(), land(5)]);
   run(1);
   expect(seen.map((s) => s.event.type)).toEqual(['pour']);
-  run(798);
+  run(1548);
   expect(seen.length).toBe(1);
   run(1);
   expect(seen[1].event).toEqual(land(5));
   expect(playback.idle).toBe(true);
 });
 
-test('fireflies land 18 ms apart, with a 180 ms pause before each chain', () => {
+test('fireflies land 60 ms apart, with a 420 ms pause before each chain', () => {
   const { seen, playback, run } = recorder();
   playback.push([pour(), land(1), land(2), land(3, 1)]);
-  run(2000);
+  run(4000);
   const times = seen.slice(1).map((s) => s.at);
-  expect(times[1] - times[0]).toBe(18);
-  expect(times[2] - times[1]).toBe(198);
+  expect(times[1] - times[0]).toBe(60);
+  expect(times[2] - times[1]).toBe(480);
 });
 
 test('events arrive in order, with winning last', () => {
   const { seen, playback, run } = recorder();
   const events = [pour(), land(1), land(2, 1), park, { type: 'win' } as GameEvent];
   playback.push(events);
-  run(3000);
+  run(6000);
   expect(seen.map((s) => s.event)).toEqual(events);
 });
 
-test('quick taps play every event exactly once and in order', () => {
+test('quick taps tip their jars at once, and every firefly still lands once and in order', () => {
   const { seen, playback, run } = recorder();
-  const first = [pour(0), land(1), land(2)];
-  const second = [pour(1), land(3), park];
-  const third = [pour(2), land(4)];
-  playback.push(first);
-  playback.push(second);
-  playback.push(third);
-  run(5000);
-  expect(seen.map((s) => s.event)).toEqual([...first, ...second, ...third]);
+  playback.push([pour(0), land(1), land(2)]);
+  run(100);
+  playback.push([pour(1), land(3), park]);
+  run(100);
+  playback.push([pour(2), land(4)]);
+  run(8000);
+  expect(seen.filter((s) => s.event.type === 'pour').map((s) => s.at)).toEqual([1, 101, 201]);
+  expect(seen.filter((s) => s.event.type !== 'pour').map((s) => s.event)).toEqual([land(1), land(2), land(3), park, land(4)]);
   expect(playback.idle).toBe(true);
 });
 
-test('a queued tap speeds up the one that is playing', () => {
-  const slow = recorder();
-  slow.playback.push([pour(), land(1)]);
-  slow.run(3000);
-  const fast = recorder();
-  fast.playback.push([pour(), land(1)]);
-  fast.playback.push([pour(1), land(2)]);
-  fast.run(3000);
-  expect(slow.seen[1].at).toBe(800);
-  expect(fast.seen[1].at).toBe(320);
+test('quick taps never make a firefly fly faster', () => {
+  const { playback, run } = recorder();
+  playback.push([pour(), land(1), land(2), land(3)]);
+  playback.push([pour(1), land(4)]);
+  run(800);
+  const before = playback.flights().find((f) => 'spot' in f.to && f.to.spot === 1)!.progress;
+  run(120);
+  const after = playback.flights().find((f) => 'spot' in f.to && f.to.spot === 1)!.progress;
+  expect(after - before).toBeCloseTo(0.1);
+});
+
+test('fireflies leave a branch only after the light that frees them has landed', () => {
+  const { seen, playback, run } = recorder();
+  playback.push([pour(), park]);
+  playback.push([pour(1), land(1), { ...land(2, 1), from: 2 } as GameEvent]);
+  let left = 0;
+  for (let ms = 1; ms < 8000 && !left; ms++) {
+    run(1);
+    if (playback.flights().some((f) => f.from === 2)) left = ms;
+  }
+  expect(left).toBeGreaterThanOrEqual(seen.find((s) => s.event === park)!.at);
 });
 
 test('a long pause, such as a locked phone, moves time by only 50 ms', () => {
@@ -78,7 +89,7 @@ test('a long pause, such as a locked phone, moves time by only 50 ms', () => {
   playback.push([pour(), land(1)]);
   playback.update(60_000);
   expect(seen.length).toBe(1);
-  run(749);
+  run(1499);
   expect(seen.length).toBe(1);
   run(1);
   expect(seen.length).toBe(2);
@@ -88,7 +99,7 @@ test('flights report where each firefly is going and how far along it is', () =>
   const { playback, run } = recorder();
   playback.push([pour(), land(7), park]);
   expect(playback.flights()).toEqual([]);
-  run(575);
+  run(950);
   const [flight, ...rest] = playback.flights();
   expect(flight.to).toEqual({ spot: 7 });
   expect(flight.from).toBe('jar');

@@ -38,4 +38,6 @@ The app is written to `app\build\outputs\apk\debug\app-debug.apk`. If you change
 - `src/view`: the 3D scene, built from the models in `public/models`.
 - `src/main.ts` connects the rules, the scene, the sound and the menus (`src/ui.ts`).
 - `tools/models`: copies of the scripts that made the models. They run in `C:\ModelLab`, which holds the Python setup, the sculpting model and the pictures: `sculpt.py`, then `export.py`, then `tex.py` with a file from `jobs`, then `tools/pack.py`.
+- `tools/models/houses.py` models and paints the bakery, flower shop, inn, clock tower and windmill in Blender.
+- `tools/models/k1_face.py`, `k2_dress.py` and `k3_rig.py` build Kaitlyn in Blender, in that order, and write `kaitlyn.glb`. Her body starts from the free Human Base Meshes by Blender Studio (CC0). The finished scene is `C:\ModelLab\build\kaitlyn.blend`.
 - `art`: scripts from version 1, which used flat pictures (git tag `v1-pictures`).

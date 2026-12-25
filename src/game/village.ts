@@ -3,7 +3,7 @@ import { rng, shuffle } from './random.ts';
 /** The size of one square of the tray. Each holds a house, a tree, water, or open ground. */
 export const CELL = 2.4;
 
-export type HouseKind = 'cottage' | 'cottage2' | 'bakery' | 'tower';
+export type HouseKind = 'cottage' | 'cottage2' | 'bakery' | 'flowers' | 'inn' | 'clock' | 'windmill';
 export type Season = 'spring' | 'summer' | 'autumn' | 'winter';
 export type LanternKind = 'post' | 'house' | 'tree' | 'water';
 
@@ -37,6 +37,7 @@ export interface Village {
 
 const SEASONS: Season[] = ['spring', 'summer', 'autumn', 'winter'];
 const CLOSEST = 0.72;
+const isTall = (kind: HouseKind): boolean => kind === 'clock' || kind === 'windmill';
 
 /** Builds a village. The same seed always gives the same one. */
 export function makeVillage(seed: number, cells: number, houseCount: number, season: Season = SEASONS[seed % 4]): Village {
@@ -83,10 +84,10 @@ export function makeVillage(seed: number, cells: number, houseCount: number, sea
     random,
   );
   // Tall buildings stand toward the back, so they never hide the ones in front.
-  const kinds: HouseKind[] = ['cottage', 'cottage2', 'bakery', 'cottage', 'cottage2', 'tower'];
+  const kinds: HouseKind[] = ['cottage', 'cottage2', 'bakery', 'flowers', 'inn', seed % 2 === 0 ? 'clock' : 'windmill'];
   const houses = free.slice(0, houseCount).map((p, i) => {
     const wanted = kinds[(i + pick(kinds.length)) % kinds.length];
-    const kind: HouseKind = wanted === 'tower' && p.c + p.r > cells - 2 ? 'cottage' : wanted;
+    const kind: HouseKind = isTall(wanted) && p.c + p.r > cells - 2 ? 'cottage' : wanted;
     return { kind, x: center(p.c) + (random() - 0.5) * 0.24, z: center(p.r) + (random() - 0.5) * 0.24, turn: pick(2), paint: pick(4) };
   });
   const trees = free.slice(houseCount).flatMap((p) => {
@@ -113,7 +114,7 @@ export function makeVillage(seed: number, cells: number, houseCount: number, sea
       add('house', h.x + along, 0.85, h.z + 1.02);
       add('house', h.x + 1.02, 0.85, h.z + along);
     }
-    if (h.kind !== 'tower') add('house', h.x, 2.35, h.z);
+    if (!isTall(h.kind)) add('house', h.x, 2.35, h.z);
   }
   for (const t of trees) {
     add('tree', t.x + 0.5 * t.size, 1.25 * t.size, t.z + 0.5 * t.size);

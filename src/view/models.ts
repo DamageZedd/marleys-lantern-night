@@ -1,17 +1,21 @@
 import {
+  Bone,
   BufferAttribute,
   BufferGeometry,
   Mesh,
   MeshStandardMaterial,
+  Object3D,
   ObjectSpaceNormalMap,
+  Quaternion,
   SRGBColorSpace,
   Texture,
   TextureLoader,
 } from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 export type ModelName =
-  | 'kaitlyn' | 'marley' | 'marley_alert' | 'marley_sleep'
-  | 'cottage_a' | 'cottage_b' | 'tree' | 'bush' | 'bridge' | 'lamp' | 'branch' | 'bug_far';
+  | 'marley' | 'marley_alert' | 'marley_sleep'
+  | 'cottage_a' | 'cottage_b' | 'bakery' | 'flowers' | 'inn' | 'clock' | 'windmill' | 'sails' | 'tree' | 'bush' | 'bridge' | 'lamp' | 'branch' | 'bug_far';
 
 export interface Model {
   geometry: BufferGeometry;
@@ -21,9 +25,9 @@ export interface Model {
 }
 
 const NAMES: ModelName[] = [
-  'kaitlyn', 'marley', 'marley_alert', 'marley_sleep', 'cottage_a', 'cottage_b', 'tree', 'bush', 'bridge', 'lamp', 'branch', 'bug_far',
+  'marley', 'marley_alert', 'marley_sleep', 'cottage_a', 'cottage_b', 'bakery', 'flowers', 'inn', 'clock', 'windmill', 'sails', 'tree', 'bush', 'bridge', 'lamp', 'branch', 'bug_far',
 ];
-const ROUGH: Partial<Record<ModelName, number>> = { kaitlyn: 0.62, marley: 0.55, marley_alert: 0.55, marley_sleep: 0.55, bug_far: 0.4 };
+const ROUGH: Partial<Record<ModelName, number>> = { marley: 0.55, marley_alert: 0.55, marley_sleep: 0.55, bug_far: 0.4 };
 
 /** Reads the packed mesh format written by tools/pack.py. */
 async function readMesh(name: string): Promise<{ geometry: BufferGeometry; size: [number, number, number] }> {
@@ -55,10 +59,36 @@ async function readMesh(name: string): Promise<{ geometry: BufferGeometry; size:
 
 export type Models = Record<ModelName, Model>;
 
-export async function loadModels(progress: (done: number) => void): Promise<{ models: Models; faces: Record<'smile' | 'wow' | 'worry', Texture> }> {
+/** Kaitlyn: a whole body with bones, faces to blend, and a few poses to move between. */
+export interface Person {
+  root: Object3D;
+  meshes: Mesh[];
+  bones: Map<string, Bone>;
+  /** The turn of every bone in each pose. */
+  poses: Record<string, Map<string, Quaternion>>;
+}
+
+async function readPerson(file: string): Promise<Person> {
+  const { scene, animations } = await new GLTFLoader().loadAsync(file);
+  const meshes: Mesh[] = [];
+  const bones = new Map<string, Bone>();
+  scene.traverse((o) => {
+    if (o instanceof Mesh) meshes.push(o);
+    if (o instanceof Bone) bones.set(o.name, o);
+  });
+  const poses: Person['poses'] = {};
+  for (const clip of animations) {
+    poses[clip.name] = new Map(
+      clip.tracks.filter((t) => t.name.endsWith('.quaternion')).map((t) => [t.name.split('.')[0], new Quaternion().fromArray(t.values)]),
+    );
+  }
+  return { root: scene, meshes, bones, poses };
+}
+
+export async function loadModels(progress: (done: number) => void): Promise<{ models: Models; kaitlyn: Person }> {
   const loader = new TextureLoader();
   let done = 0;
-  const total = NAMES.length + 2;
+  const total = NAMES.length + 1;
   const step = <T>(value: T): T => {
     progress(++done / total);
     return value;
@@ -70,6 +100,7 @@ export async function loadModels(progress: (done: number) => void): Promise<{ mo
     if (color) texture.colorSpace = SRGBColorSpace;
     return texture;
   };
+  const person = readPerson('models/kaitlyn.glb').then(step);
   const entries = await Promise.all(
     NAMES.map(async (name): Promise<[ModelName, Model]> => {
       const [{ geometry, size }, map, normalMap] = await Promise.all([readMesh(name), picture(`${name}_color`, true), picture(`${name}_normal`, false)]);
@@ -78,8 +109,7 @@ export async function loadModels(progress: (done: number) => void): Promise<{ mo
     }),
   );
   const models = Object.fromEntries(entries) as Models;
-  const [wow, worry] = await Promise.all([picture('kaitlyn_wow_color', true).then(step), picture('kaitlyn_worry_color', true).then(step)]);
-  return { models, faces: { smile: models.kaitlyn.material.map!, wow, worry } };
+  return { models, kaitlyn: await person };
 }
 
 /** One copy of a model, scaled to a height. */

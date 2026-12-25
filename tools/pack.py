@@ -3,7 +3,7 @@ import numpy as np, sys, os
 from PIL import Image
 OUT, DST = 'C:/ModelLab/out/', os.path.join(os.path.dirname(__file__), '../public/models/')
 SIZE = {'kaitlyn': (2048, 1024), 'kaitlyn_wow': (2048, 0), 'kaitlyn_worry': (2048, 0), 'marley': (1024, 1024), 'marley_alert': (1024, 1024), 'marley_sleep': (1024, 1024),
-        'cottage_a': (1024, 1024), 'cottage_b': (1024, 1024), 'bug_far': (256, 256)}
+        'cottage_a': (1024, 1024), 'cottage_b': (1024, 1024), 'bug_far': (256, 256), 'sails': (256, 256), **{n: (1024, 1024) for n in ('bakery', 'flowers', 'inn', 'clock', 'windmill')}}
 total = 0
 for n in sys.argv[1:]:
     c, m = SIZE.get(n, (512, 512))

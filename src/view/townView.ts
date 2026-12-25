@@ -23,8 +23,6 @@ import {
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { Level } from '../game/levels.ts';
 import { rng } from '../game/random.ts';
-import type { GameState } from '../game/types.ts';
-import { openSpots } from '../game/rules.ts';
 import type { Season } from '../game/village.ts';
 import { copy } from './models.ts';
 import type { Models } from './models.ts';
@@ -58,10 +56,9 @@ export class TownView {
   private colors = HEX.map((h) => new Color(h));
   private lit!: Float32Array;
   private wanted!: Float32Array;
-  private ready!: Float32Array;
   private flash!: Float32Array;
   private hint!: Float32Array;
-  private isReady: boolean[] = [];
+  private sails: Mesh[] = [];
   private houses: { mesh: Mesh<never, MeshStandardMaterial> | Mesh; look: MeshStandardMaterial; spots: number[]; awake: number }[] = [];
   private water: MeshStandardMaterial | null = null;
   private strong = false;
@@ -120,13 +117,6 @@ export class TownView {
     this.flash[spot] = 1;
   }
 
-  /** Marks the lanterns that some firefly could reach right now. */
-  showReady(state: GameState): void {
-    const { town } = this.level;
-    this.isReady.fill(false);
-    for (const color of new Set(town.spots.map((s) => s.color))) for (const id of openSpots(town, state.lit, color)) this.isReady[id] = true;
-  }
-
   /** Shows where a jar would send its fireflies. */
   showHint(spots: number[]): void {
     this.hint.fill(0);
@@ -147,8 +137,7 @@ export class TownView {
   }
 
   reset(): void {
-    for (const a of [this.lit, this.wanted, this.flash, this.ready, this.hint]) a.fill(0);
-    this.isReady.fill(false);
+    for (const a of [this.lit, this.wanted, this.flash, this.hint]) a.fill(0);
     this.darkFor = 0;
     for (const h of this.houses) h.awake = 0;
   }
@@ -167,13 +156,11 @@ export class TownView {
       this.level.town.distance.forEach((d, i) => {
         if (d > (this.darkFor / 1200) * farthest) this.wanted[i] = 0;
       });
-      if (this.darkFor <= 0) this.isReady.fill(false);
     }
     const { spots } = this.level.town;
     for (let i = 0; i < spots.length; i++) {
       this.lit[i] += (this.wanted[i] - this.lit[i]) * Math.min(1, dt / 120);
       this.flash[i] *= Math.exp(-dt / 230);
-      this.ready[i] += ((this.isReady[i] && this.wanted[i] === 0 ? 1 : 0) - this.ready[i]) * Math.min(1, dt / 160);
       this.place(i);
     }
     for (const mesh of [this.orbs, this.glows, this.halos, ...this.marks.map((m) => m.mesh)]) mesh.instanceMatrix.needsUpdate = true;
@@ -184,6 +171,7 @@ export class TownView {
       h.awake += ((done ? 1 : 0) - h.awake) * Math.min(1, dt / 300);
       h.look.emissiveIntensity = 0.03 + h.awake * 0.75;
     }
+    for (const s of this.sails) s.rotation.z = this.time / 1900;
     if (this.water) this.water.normalMap?.offset.set(this.time / 14000, this.time / 9000);
   }
 
@@ -191,22 +179,20 @@ export class TownView {
     const s = this.level.town.spots[i];
     const base = this.colors[s.color];
     const lit = this.lit[i];
-    const ready = this.ready[i];
     const flash = this.flash[i];
-    const pulse = ready * (0.5 + 0.5 * Math.sin(this.time / 210 + i * 0.4));
-    const grow = (0.8 + ready * 0.14 + lit * 0.3 + pulse * 0.08 + flash * 0.6 + this.hint[i] * 0.4) * this.orbScale;
-    const y = s.y + (ready * Math.abs(Math.sin(this.time / 420 + i)) + this.hint[i]) * 0.07;
+    const grow = (0.86 + lit * 0.24 + flash * 0.6 + this.hint[i] * 0.4) * this.orbScale;
+    const y = s.y + this.hint[i] * 0.07;
 
-    // Asleep lanterns show a dim color, ready ones their full color, and lit ones shine.
+    // Every lantern that is out looks the same, in its own dim color. Lit ones shine.
     this.matrix.compose(this.position.set(s.x, y, s.z), this.turn, this.size.setScalar(grow));
     this.orbs.setMatrixAt(i, this.matrix);
-    this.color.copy(this.gray).lerp(base, Math.max(lit, 0.4 + ready * 0.6)).multiplyScalar(0.6 + ready * 0.28 + lit * 0.75 + flash * 1.2);
+    this.color.copy(this.gray).lerp(base, Math.max(lit, 0.55)).multiplyScalar(0.62 + lit * 0.73 + flash * 1.2);
     this.orbs.setColorAt(i, this.color);
 
-    const shine = (lit * 1.55 + pulse * 0.75 + this.hint[i] * 1.2 + flash * 2.2) * (1 + 0.05 * Math.sin(this.time / 330 + i * 1.7));
+    const shine = (lit * 1.55 + this.hint[i] * 1.2 + flash * 2.2) * (1 + 0.05 * Math.sin(this.time / 330 + i * 1.7));
     this.matrix.compose(this.position.set(s.x + 0.12, y + 0.05, s.z + 0.12), this.faceCamera, this.size.setScalar(0.9 + shine * 0.95));
     this.glows.setMatrixAt(i, this.matrix);
-    this.color.copy(base).multiplyScalar(lit * Math.max(0.36, 0.55 * this.shareOfLight) + pulse * 0.14 + this.hint[i] * 0.7 + flash * 0.8);
+    this.color.copy(base).multiplyScalar(lit * Math.max(0.36, 0.55 * this.shareOfLight) + this.hint[i] * 0.7 + flash * 0.8);
     this.glows.setColorAt(i, this.color);
 
     this.matrix.compose(this.position.set(s.x, 0.035, s.z), this.flat, this.size.setScalar(2.9 * (lit + flash * 0.5) + 0.001));
@@ -281,15 +267,23 @@ export class TownView {
   private buildTown(): void {
     const { village, town } = this.level;
     this.houses = [];
+    this.sails = [];
     for (const h of village.houses) {
-      const model = h.kind === 'cottage' || h.kind === 'bakery' ? this.models.cottage_a : this.models.cottage_b;
-      const mesh = copy(model, h.kind === 'tower' ? 2.35 : 1.98, true);
-      // The painted corner of the model turns to the camera. A mirrored copy gives a second look.
-      mesh.rotation.y = h.turn ? 0 : Math.PI / 2;
+      const cottage = h.kind === 'cottage' || h.kind === 'cottage2';
+      const model = this.models[h.kind === 'cottage' ? 'cottage_a' : h.kind === 'cottage2' ? 'cottage_b' : h.kind];
+      const mesh = copy(model, cottage ? 1.98 : model.size[1], true);
+      // The best corner of the model faces the camera. A mirrored copy gives a second look.
+      mesh.rotation.y = cottage === !h.turn ? Math.PI / 2 : 0;
       if (h.turn) mesh.scale.x *= -1;
+      if (h.kind === 'windmill') {
+        const sails = copy(this.models.sails, this.models.sails.size[1]);
+        sails.position.set(0, 2.3, 0.86);
+        this.sails.push(sails);
+        mesh.add(sails);
+      }
       mesh.position.set(h.x, -0.02, h.z);
       const look = mesh.material;
-      look.color.set(ROOFS[h.paint]);
+      look.color.set(cottage ? ROOFS[h.paint] : '#ffffff');
       look.emissive = new Color('#ffb45e');
       look.emissiveMap = look.map;
       const spots = town.spots.filter((s) => s.kind === 'house' && Math.hypot(s.x - h.x, s.z - h.z) < 1.35).map((s) => s.id);
@@ -383,8 +377,7 @@ export class TownView {
   private buildLanterns(): void {
     const { spots } = this.level.town;
     const n = spots.length;
-    [this.lit, this.wanted, this.ready, this.flash, this.hint] = Array.from({ length: 5 }, () => new Float32Array(n));
-    this.isReady = Array.from({ length: n }, () => false);
+    [this.lit, this.wanted, this.flash, this.hint] = Array.from({ length: 4 }, () => new Float32Array(n));
     const glass = new MeshStandardMaterial({ roughness: 0.22, metalness: 0, envMapIntensity: 2.2 });
     // Lanterns glow on their own, by their own color.
     glass.onBeforeCompile = (shader) => {
