@@ -13,7 +13,7 @@ const ort = require('onnxruntime-web');
 const sharp = require('sharp');
 ort.env.wasm.numThreads = 6;
 
-const [, , source, only] = process.argv;
+const [, , source, only, just] = process.argv;
 const out = (name) => path.join(here, 'work', name);
 const sessions = {};
 const session = async (name) => (sessions[name] ??= await ort.InferenceSession.create(path.join(here, 'tools/models', name)));
@@ -171,7 +171,13 @@ const steps = {
       ['marley_happy', '048ed249', [980, 1410, 1449, 2100]],
       ['marley_yawn', '56b16b1d', [770, 1220, 1300, 1620]],
     ]) {
-      const img = await crop(await load(id), area);
+      if (just && just !== name) continue;
+      let img = await crop(await load(id), area);
+      if (name === 'kaitlyn_idle') {
+        // Repaint the parts of her arms that the village stood in front of.
+        const hidden = await mask(900, 1140, '<path stroke-width="10" d="M50 1140 L55 1095 L105 1045 L175 1020 L235 1042 L262 1015 L300 1010 L405 1040 L495 1140 Z M600 1140 L608 1050 L614 950 L735 940 L765 925 L900 925 L900 1140 Z"/>');
+        img = await erase(img, hidden, [0, 440, 900, 1140]);
+      }
       await save(name, img, await subject(img));
     }
   },

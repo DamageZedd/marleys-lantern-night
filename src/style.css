@@ -83,7 +83,7 @@ h1, h2, p { margin: 0; }
 }
 #warning {
   position: fixed;
-  top: 23.5%;
+  top: 19%;
   left: 4%;
   padding: calc(var(--u) * 2.4) calc(var(--u) * 4);
   border: calc(var(--u) * 0.8) solid #e0913a;

@@ -68,12 +68,12 @@ export class TownView {
         void main() {
           vec4 paint = texture2D(map, vUv);
           vec3 glow = texture2D(light, vUv).rgb;
-          float lit = clamp(max(glow.r, max(glow.g, glow.b)) * 1.5, 0.0, 1.0);
+          float lit = clamp(max(glow.r, max(glow.g, glow.b)) * 2.1, 0.0, 1.0);
           // Painted window light: bright and yellow. It stays off until a firefly comes.
           float pane = smoothstep(0.28, 0.5, paint.r - paint.b) * smoothstep(0.55, 0.8, paint.g);
           vec3 night = paint.rgb * mix(vec3(0.15, 0.17, 0.34), vec3(0.34, 0.31, 0.42), share);
           night = mix(night, vec3(0.05, 0.05, 0.11), pane * 0.85);
-          vec3 warm = paint.rgb * (vec3(1.0, 0.93, 0.78) + glow * 0.5) + vec3(1.0, 0.72, 0.3) * pane * 0.45;
+          vec3 warm = paint.rgb * (vec3(1.0, 0.93, 0.78) + glow * 0.16) + vec3(1.0, 0.72, 0.3) * pane * 0.45;
           gl_FragColor = vec4(mix(night, warm, lit), paint.a);
           #include <colorspace_fragment>
         }`,
@@ -182,7 +182,7 @@ export class TownView {
     this.color.copy(base).multiplyScalar(0.34 + level * 0.8);
     if (this.flash[i] > 0) this.color.lerp(this.colors[5], this.flash[i] * 0.7);
     this.beads.setColorAt(i, this.color);
-    this.color.copy(base).multiplyScalar(0.02 + level * 0.5 + this.flash[i] * 0.9);
+    this.color.copy(base).multiplyScalar(0.02 + level * 0.3 + this.flash[i] * 0.9);
     this.glow.setColorAt(i, this.color);
   }
 
@@ -208,7 +208,7 @@ export class TownView {
     };
     pour(this.pools[5], LAMP.x, LAMP.y, 0.8);
     this.town.spots.forEach((s, i) => {
-      if (this.level[i] > 0.01) pour(this.pools[s.color], s.x, s.y, this.level[i] * 0.42 + this.flash[i] * 0.3);
+      if (this.level[i] > 0.01) pour(this.pools[s.color], s.x, s.y, this.level[i] * 0.3 + this.flash[i] * 0.25);
     });
     this.lightMap.needsUpdate = true;
   }

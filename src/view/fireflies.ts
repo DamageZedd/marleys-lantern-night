@@ -22,7 +22,7 @@ import type { Flight } from './playback.ts';
 import { at } from './stage.ts';
 import { countTexture, glowTexture, HEX } from './symbols.ts';
 
-const BRANCH = { x: 1108, y: 560, step: 118, z: 4 };
+const BRANCH = { x: 1108, y: 535, step: 106, z: 4 };
 const PER_BRANCH = 5;
 /** Where fireflies sit on Marley's raised tail. */
 export const TAIL_PERCHES: [number, number][] = [[752, 1262], [820, 1392], [728, 1508], [812, 1512], [850, 1606]];

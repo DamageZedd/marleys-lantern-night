@@ -159,13 +159,13 @@ export function bugTexture(source: CanvasImageSource, width: number, height: num
   for (let i = 0; i < data.length; i += 4) {
     const light = Math.max(data[i], data[i + 1], data[i + 2]);
     const warm = Math.min(1, Math.max(0, (data[i] - data[i + 2] - 30) / 60)) * Math.min(1, Math.max(0, (light - 110) / 60));
-    const wing = data[i + 3] < 235 && light > 120 ? 0.75 : 0;
-    const k = Math.max(warm, wing, 0.3);
+    const wing = data[i + 3] < 235 && light > 120 ? 0.6 : 0;
+    const k = Math.max(warm, wing, 0.1);
     for (let c = 0; c < 3; c++) {
       const glow = Math.min(255, tint[c] * (0.35 + 0.65 * (light / 255)) + (light / 255) ** 3 * 90);
       data[i + c] = data[i + c] * (1 - k) + glow * k;
     }
-    if (k > 0.4) data[i + 3] = Math.min(255, data[i + 3] * 1.9);
+    if (k > 0.4) data[i + 3] = Math.min(255, data[i + 3] * 1.5);
   }
   g.putImageData(pixels, 0, 0);
   return texture(g);
