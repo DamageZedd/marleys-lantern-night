@@ -3,15 +3,43 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#0b1030" />
+    <meta name="theme-color" content="#1d1410" />
     <title>Marley's Lantern Night</title>
-    <style>
-      html, body { margin: 0; height: 100%; overflow: hidden; background: #0a0d28; }
-      #game { display: block; width: 100%; height: 100%; touch-action: none; }
-    </style>
   </head>
   <body>
-    <canvas id="game"></canvas>
+    <canvas id="game" aria-label="Firefly Hollow, a small village on a table"></canvas>
+    <header id="top">
+      <h1 class="gold">Marley's Lantern Night</h1>
+      <button id="town" type="button" aria-label="Choose a difficulty"><span id="town-name"></span></button>
+      <div id="paws" role="img"></div>
+      <p id="count"></p>
+    </header>
+    <button id="gear" type="button" aria-label="Settings">⚙</button>
+    <div id="chain" class="gold" aria-live="polite"></div>
+    <div id="warning" role="status"><b>Branches full!</b><span>Fireflies on Marley's tail!</span></div>
+    <div id="shade" hidden></div>
+    <section id="win" class="result" hidden>
+      <h2 class="gold">Town<br />Complete!</h2>
+      <div id="win-paws" role="img"></div>
+      <p class="ribbon"><b id="win-title"></b><span id="win-hint"></span></p>
+      <button id="next" class="green" type="button"><i></i><span></span></button>
+      <button id="replay" class="wood" type="button">Replay</button>
+    </section>
+    <section id="lose" class="card" hidden>
+      <h2>The Town<br />Went Dark…</h2>
+      <img src="art/bug.webp" alt="" />
+      <button id="retry" class="green" type="button"><i></i><span>Retry Town</span></button>
+      <p>Marley needs a nap. One more try?</p>
+    </section>
+    <section id="menu" class="card" hidden>
+      <h2>Firefly Hollow</h2>
+      <div id="levels"></div>
+      <label><input id="sound" type="checkbox" /> Sound</label>
+      <label><input id="calm" type="checkbox" /> Less motion</label>
+      <label><input id="symbols" type="checkbox" /> Bigger color symbols</label>
+      <button id="close" class="wood" type="button">Back to the game</button>
+    </section>
+    <p id="loading">Waking up the fireflies…</p>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

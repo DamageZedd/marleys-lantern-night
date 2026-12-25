@@ -13,7 +13,7 @@ test('a finished knock returns to worried while the tail is full', () => {
 });
 
 test('a knock interrupts everything, including another knock', () => {
-  const moods: Mood[] = ['idle', 'worried', 'pet', 'zoomies', 'knock', 'yawn', 'curl'];
+  const moods: Mood[] = ['idle', 'worried', 'pet', 'wow', 'knock', 'yawn', 'happy'];
   for (const mood of moods) expect(nextMood(mood, 10, 'idle', 'knock')).toBe('knock');
 });
 
@@ -22,16 +22,16 @@ test('resting follows the tail when nothing else is happening', () => {
   expect(nextMood('worried', 5, 'idle', null)).toBe('idle');
 });
 
-test('yawning and curling up hold until something else is asked for', () => {
-  for (const mood of ['yawn', 'curl'] as Mood[]) {
+test('yawning and celebrating hold until something else is asked for', () => {
+  for (const mood of ['yawn', 'happy'] as Mood[]) {
     expect(nextMood(mood, 60_000, 'idle', null)).toBe(mood);
     expect(nextMood(mood, 10, 'idle', 'idle')).toBe('idle');
   }
 });
 
-test('petting and zoomies end by themselves', () => {
+test('petting and amazement end by themselves', () => {
   expect(nextMood('pet', 500, 'idle', null)).toBe('pet');
   expect(nextMood('pet', 1200, 'idle', null)).toBe('idle');
-  expect(nextMood('zoomies', 1499, 'idle', null)).toBe('zoomies');
-  expect(nextMood('zoomies', 1500, 'idle', null)).toBe('idle');
+  expect(nextMood('wow', 1499, 'idle', null)).toBe('wow');
+  expect(nextMood('wow', 1500, 'idle', null)).toBe('idle');
 });

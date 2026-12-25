@@ -1,82 +1,56 @@
-import {
-  DirectionalLight,
-  HemisphereLight,
-  Object3D,
-  PerspectiveCamera,
-  PointLight,
-  Raycaster,
-  Scene,
-  Vector2,
-  Vector3,
-  WebGLRenderer,
-} from 'three';
-import { skyTexture } from './symbols.ts';
+import { Object3D, PerspectiveCamera, Raycaster, Scene, Vector2, Vector3, WebGLRenderer } from 'three';
 
-export type Hit = { column: number } | 'marley' | null;
+export type Hit = { column: number } | 'marley' | 'kaitlyn' | null;
 
 export interface CameraFit {
   fov: number;
   distance: number;
 }
 
-const FOV = 28;
-/** The camera looks slightly down on the town. */
-const PITCH = (12 * Math.PI) / 180;
-const CENTER = new Vector3(0, 4, 1);
-/** The area that must stay on screen, with room above for the buttons. */
-const FRAME = { x: 5, bottom: -5, top: 13.2, z: 2 };
-
-const TAP_SLOP_PX = 10;
-const MAX_TILT = (15 * Math.PI) / 180;
+/** The scene is laid out in these picture pixels. */
+export const STAGE = { width: 1449, height: 2900 };
+const UNIT = 100;
+const DISTANCE = 60;
+const TAP_SLOP_PX = 12;
+/** Small enough that the painted sides always face the camera. */
+const MAX_YAW = 0.11;
+const MAX_PITCH = 0.06;
 const SLOW_FRAME_MS = 22;
 
-export function placeCamera(
-  camera: PerspectiveCamera,
-  fit: CameraFit,
-  aspect: number,
-  yaw = 0,
-  extraPitch = 0,
-): void {
-  const pitch = PITCH + extraPitch;
+/** Where a picture pixel sits in 3D at a given depth, so that it looks right from the front. */
+export function at(x: number, y: number, z: number, target = new Vector3()): Vector3 {
+  const shrink = (DISTANCE - z) / DISTANCE;
+  return target.set(((x - STAGE.width / 2) / UNIT) * shrink, (-(y - STAGE.height / 2) / UNIT) * shrink, z);
+}
+
+export function fitCamera(width: number, height: number): CameraFit {
+  const tall = Math.max((STAGE.height - 60) / UNIT, (STAGE.width - 60) / UNIT / (width / height));
+  return { fov: (2 * Math.atan(tall / 2 / DISTANCE) * 180) / Math.PI, distance: DISTANCE };
+}
+
+export function placeCamera(camera: PerspectiveCamera, fit: CameraFit, aspect: number, yaw = 0, pitch = 0): void {
   camera.fov = fit.fov;
   camera.aspect = aspect;
-  camera.near = 1;
+  camera.near = 5;
   camera.far = 200;
   camera.position.set(
-    CENTER.x + Math.sin(yaw) * Math.cos(pitch) * fit.distance,
-    CENTER.y + Math.sin(pitch) * fit.distance,
-    CENTER.z + Math.cos(yaw) * Math.cos(pitch) * fit.distance,
+    Math.sin(yaw) * Math.cos(pitch) * fit.distance,
+    Math.sin(pitch) * fit.distance,
+    Math.cos(yaw) * Math.cos(pitch) * fit.distance,
   );
-  camera.lookAt(CENTER);
+  camera.lookAt(0, 0, 0);
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld();
 }
 
-/** Moves the camera back until the whole play area fits. */
-export function fitCamera(width: number, height: number): CameraFit {
-  const camera = new PerspectiveCamera();
-  const corners = [-FRAME.x, FRAME.x].flatMap((x) =>
-    [FRAME.bottom, FRAME.top].map((y) => new Vector3(x, y, FRAME.z)),
-  );
-  for (let distance = 20; distance < 120; distance += 0.25) {
-    placeCamera(camera, { fov: FOV, distance }, width / height);
-    const fits = corners.every((c) => {
-      const p = c.clone().project(camera);
-      return Math.abs(p.x) <= 0.99 && Math.abs(p.y) <= 0.99;
-    });
-    if (fits) return { fov: FOV, distance };
-  }
-  return { fov: FOV, distance: 120 };
-}
-
-/** Owns the renderer, camera, lights, and touch input. */
+/** Owns the renderer, camera, and touch input. */
 export class Stage {
   readonly scene = new Scene();
   readonly camera = new PerspectiveCamera();
   reducedMotion = false;
   private renderer: WebGLRenderer;
   private canvas: HTMLCanvasElement;
-  private fit: CameraFit = { fov: FOV, distance: 40 };
+  private fit: CameraFit = { fov: 28, distance: DISTANCE };
   private targets: Object3D[] = [];
   private tapListener: (hit: Hit) => void = () => {};
   private pointers = new Map<number, { x: number; y: number; dragged: boolean }>();
@@ -89,27 +63,15 @@ export class Stage {
     this.canvas = canvas;
     this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    this.scene.background = skyTexture();
-
-    this.scene.add(new HemisphereLight('#8fa4ff', '#2a2350', 1.5));
-    const moon = new DirectionalLight('#b9c8ff', 1.6);
-    moon.position.set(-6, 14, 10);
-    this.scene.add(moon);
-    const sill = new PointLight('#ffb066', 40, 11, 1.8);
-    sill.position.set(0, -1.2, 5.5);
-    this.scene.add(sill);
-
     const resize = () => {
-      const { innerWidth: w, innerHeight: h } = window;
-      this.renderer.setSize(w, h, false);
-      this.fit = fitCamera(w, h);
+      this.renderer.setSize(window.innerWidth, window.innerHeight, false);
+      this.fit = fitCamera(window.innerWidth, window.innerHeight);
     };
     window.addEventListener('resize', resize);
     resize();
     this.listen();
   }
 
-  /** Objects that can be tapped carry `userData.hit`. */
   addTarget(object: Object3D, hit: Hit): void {
     object.userData.hit = hit;
     this.targets.push(object);
@@ -117,6 +79,14 @@ export class Stage {
 
   onTap(listener: (hit: Hit) => void): void {
     this.tapListener = listener;
+  }
+
+  /** Where a scene pixel is on the screen, in CSS pixels, seen from the front. */
+  toScreen(x: number, y: number): { x: number; y: number } {
+    const camera = new PerspectiveCamera();
+    placeCamera(camera, this.fit, window.innerWidth / window.innerHeight);
+    const p = at(x, y, 0).project(camera);
+    return { x: ((p.x + 1) / 2) * window.innerWidth, y: ((1 - p.y) / 2) * window.innerHeight };
   }
 
   start(frame: (dtMs: number) => void): void {
@@ -152,9 +122,8 @@ export class Stage {
       const dy = e.clientY - p.y;
       if (!p.dragged && Math.hypot(dx, dy) < TAP_SLOP_PX) return;
       p.dragged = true;
-      const limit = (v: number) => Math.max(-MAX_TILT, Math.min(MAX_TILT, v));
-      this.tilt.yaw = limit(-dx * 0.002);
-      this.tilt.pitch = limit(dy * 0.002);
+      this.tilt.yaw = Math.max(-MAX_YAW, Math.min(MAX_YAW, -dx * 0.0011));
+      this.tilt.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, dy * 0.0007));
     });
     canvas.addEventListener('pointerup', (e) => {
       const p = pointers.get(e.pointerId);
@@ -165,9 +134,8 @@ export class Stage {
   }
 
   private pick(x: number, y: number): Hit {
-    const point = new Vector2((x / window.innerWidth) * 2 - 1, 1 - (y / window.innerHeight) * 2);
     const ray = new Raycaster();
-    ray.setFromCamera(point, this.camera);
+    ray.setFromCamera(new Vector2((x / window.innerWidth) * 2 - 1, 1 - (y / window.innerHeight) * 2), this.camera);
     const [first] = ray.intersectObjects(this.targets, false);
     return first ? (first.object.userData.hit as Hit) : null;
   }
@@ -176,13 +144,14 @@ export class Stage {
     this.time += dt;
     const dragging = [...this.pointers.values()].some((p) => p.dragged);
     if (!dragging) {
-      const ease = Math.exp(-dt / 160);
+      const ease = Math.exp(-dt / 170);
       this.tilt.yaw *= ease;
       this.tilt.pitch *= ease;
     }
-    const sway = this.reducedMotion ? 0 : Math.sin(this.time / 4200) * 0.045;
-    const aspect = window.innerWidth / window.innerHeight;
-    placeCamera(this.camera, this.fit, aspect, this.tilt.yaw + sway, this.tilt.pitch);
+    const sway = this.reducedMotion ? 0 : 1;
+    const yaw = this.tilt.yaw + Math.sin(this.time / 3600) * 0.022 * sway;
+    const pitch = this.tilt.pitch + Math.sin(this.time / 5100) * 0.008 * sway;
+    placeCamera(this.camera, this.fit, window.innerWidth / window.innerHeight, yaw, pitch);
   }
 
   /** Lowers the resolution if the phone cannot keep up for two seconds. */
@@ -190,8 +159,6 @@ export class Stage {
     if (dt > 200) return;
     this.averageFrame += (dt - this.averageFrame) * 0.05;
     this.slowFor = this.averageFrame > SLOW_FRAME_MS ? this.slowFor + dt : 0;
-    if (this.slowFor > 2000 && this.renderer.getPixelRatio() > 1.25) {
-      this.renderer.setPixelRatio(1.25);
-    }
+    if (this.slowFor > 2000 && this.renderer.getPixelRatio() > 1.25) this.renderer.setPixelRatio(1.25);
   }
 }

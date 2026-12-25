@@ -9,7 +9,7 @@ const seeds = Array.from({ length: 50 }, (_, i) => i + 1);
 
 test('jars hold exactly as many fireflies as there are spots of each color', () => {
   for (const seed of seeds) {
-    const jars = makeJars(town, seed, 8, 14).flat();
+    const jars = makeJars(town, seed, 5, 9).flat();
     for (const color of [0, 1, 2, 3, 4]) {
       const fireflies = jars.filter((j) => j.color === color).reduce((sum, j) => sum + j.count, 0);
       expect(fireflies).toBe(town.spots.filter((s) => s.color === color).length);
@@ -19,9 +19,9 @@ test('jars hold exactly as many fireflies as there are spots of each color', () 
 
 test('jar sizes stay between 1 and the maximum', () => {
   for (const seed of seeds) {
-    for (const jar of makeJars(town, seed, 8, 14).flat()) {
+    for (const jar of makeJars(town, seed, 5, 9).flat()) {
       expect(jar.count).toBeGreaterThanOrEqual(1);
-      expect(jar.count).toBeLessThanOrEqual(14);
+      expect(jar.count).toBeLessThanOrEqual(9);
     }
   }
 });
@@ -33,7 +33,7 @@ test('the same seed gives the same jars', () => {
 
 test('three columns differ in length by at most one', () => {
   for (const seed of seeds) {
-    const lengths = makeJars(town, seed, 8, 14).map((c) => c.length);
+    const lengths = makeJars(town, seed, 5, 9).map((c) => c.length);
     expect(lengths.length).toBe(3);
     expect(Math.max(...lengths) - Math.min(...lengths)).toBeLessThanOrEqual(1);
   }

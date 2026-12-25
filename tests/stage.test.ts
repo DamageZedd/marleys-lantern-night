@@ -1,37 +1,49 @@
-import { PerspectiveCamera, Vector3 } from 'three';
+import { PerspectiveCamera } from 'three';
 import { expect, test } from 'vitest';
-import { fitCamera, placeCamera } from '../src/view/stage.ts';
-import { JAR_HIT_WIDTH, JAR_X } from '../src/view/jarsView.ts';
+import { at, fitCamera, placeCamera, STAGE } from '../src/view/stage.ts';
+import { JAR_WIDTH, JAR_X, JAR_Y } from '../src/view/jarsView.ts';
 
 const SCREENS = [
   [320, 568],
+  [360, 800],
   [390, 844],
-  [430, 932],
+  [412, 915],
   [768, 1024],
   [844, 390],
 ];
 
-test.each(SCREENS)('the whole play area fits a %i by %i screen', (width, height) => {
+const seen = (x: number, y: number, z: number, width: number, height: number) => {
   const camera = new PerspectiveCamera();
   placeCamera(camera, fitCamera(width, height), width / height);
-  for (const x of [-5, 5]) {
-    for (const y of [-4, 12]) {
-      const p = new Vector3(x, y, 2).project(camera);
-      expect(Math.abs(p.x)).toBeLessThanOrEqual(1);
-      expect(Math.abs(p.y)).toBeLessThanOrEqual(1);
-    }
+  const p = at(x, y, z).project(camera);
+  return { x: ((p.x + 1) / 2) * width, y: ((1 - p.y) / 2) * height };
+};
+
+test.each(SCREENS)('the whole scene fits a %i by %i screen', (width, height) => {
+  for (const [x, y] of [[50, 60], [STAGE.width - 50, 60], [50, STAGE.height - 60], [STAGE.width - 50, STAGE.height - 60]]) {
+    const p = seen(x, y, 0, width, height);
+    expect(p.x).toBeGreaterThanOrEqual(0);
+    expect(p.x).toBeLessThanOrEqual(width);
+    expect(p.y).toBeGreaterThanOrEqual(0);
+    expect(p.y).toBeLessThanOrEqual(height);
   }
 });
 
-test('jars are at least 64 pixels wide to tap on a 390 pixel screen, and do not overlap', () => {
-  const camera = new PerspectiveCamera();
-  placeCamera(camera, fitCamera(390, 844), 390 / 844);
+test('depth does not move anything out of place when seen from the front', () => {
+  const near = seen(300, 700, 8, 390, 844);
+  const far = seen(300, 700, -14, 390, 844);
+  expect(near.x).toBeCloseTo(far.x, 3);
+  expect(near.y).toBeCloseTo(far.y, 3);
+});
+
+test('jars are at least 64 pixels wide on a 390 pixel phone and do not overlap', () => {
   for (const x of JAR_X) {
-    const left = new Vector3(x - JAR_HIT_WIDTH / 2, -3, 2.6).project(camera).x;
-    const right = new Vector3(x + JAR_HIT_WIDTH / 2, -3, 2.6).project(camera).x;
-    expect(((right - left) / 2) * 390).toBeGreaterThanOrEqual(64);
-    expect(right).toBeLessThanOrEqual(1);
+    const left = seen(x - JAR_WIDTH / 2, JAR_Y, 0, 390, 844).x;
+    const right = seen(x + JAR_WIDTH / 2, JAR_Y, 0, 390, 844).x;
+    expect(right - left).toBeGreaterThanOrEqual(64);
+    expect(left).toBeGreaterThanOrEqual(0);
+    expect(right).toBeLessThanOrEqual(390);
   }
-  expect(JAR_X[1] - JAR_X[0]).toBeGreaterThanOrEqual(JAR_HIT_WIDTH);
-  expect(JAR_X[2] - JAR_X[1]).toBeGreaterThanOrEqual(JAR_HIT_WIDTH);
+  expect(JAR_X[1] - JAR_X[0]).toBeGreaterThan(JAR_WIDTH);
+  expect(JAR_X[2] - JAR_X[1]).toBeGreaterThan(JAR_WIDTH);
 });

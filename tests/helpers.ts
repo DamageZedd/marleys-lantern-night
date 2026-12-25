@@ -13,10 +13,7 @@ export function line(colors: Color[]): Town {
       kind: 'window' as const,
       x: id,
       y: 0,
-      z: 0,
-      yaw: 0,
       neighbors: [id - 1, id + 1].filter((n) => n >= 0 && n < colors.length),
-      house: null,
     })),
     [0],
   );

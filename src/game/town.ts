@@ -1,289 +1,111 @@
 import { makeTown } from './rules.ts';
 import type { Color, Spot, SpotKind, Town } from './types.ts';
 
-/** How far down the camera looks at the tray, in radians. */
-export const VIEW_PITCH = (38 * Math.PI) / 180;
-/** The tray is a square seen corner first. This is the distance from its center to a corner. */
-export const TRAY = 6.3;
+/** The village picture, in pixels. */
+export const PICTURE = { width: 1540, height: 1030 };
+/** The lamp post by the bridge. It is always lit, and the light starts here. */
+export const LAMP = { x: 588, y: 355 };
 
-export type HouseKind = 'cottage' | 'tall' | 'bakery' | 'tower';
+type Point = [number, number];
 
-interface WindowSlot {
-  /** Along the wall, from its center. */
-  u: number;
-  y: number;
-  side: boolean;
-}
-
-export interface HouseShape {
-  width: number;
-  height: number;
-  depth: number;
-  /** Roof height above the walls. */
-  rise: number;
-  windows: WindowSlot[];
-}
-
-const wall = (side: boolean, rows: [number, number[]][]): WindowSlot[] =>
-  rows.flatMap(([y, us]) => us.map((u) => ({ u, y, side })));
-
-/** The Blender models are built from these same numbers. */
-export const SHAPES: Record<HouseKind, HouseShape> = {
-  cottage: {
-    width: 1.7, height: 1.15, depth: 1.6, rise: 1,
-    windows: [...wall(false, [[0.58, [-0.54, 0.54]], [1.42, [0]]]), ...wall(true, [[0.58, [-0.48, 0, 0.48]]])],
-  },
-  tall: {
-    width: 1.8, height: 1.95, depth: 1.6, rise: 1,
-    windows: [
-      ...wall(false, [[0.58, [-0.58, 0.58]], [1.4, [-0.5, 0, 0.5]], [2.22, [0]]]),
-      ...wall(true, [[0.58, [-0.42, 0.42]], [1.38, [-0.48, 0, 0.48]]]),
-    ],
-  },
-  bakery: {
-    width: 2, height: 1.2, depth: 1.6, rise: 1,
-    windows: [
-      ...wall(false, [[0.56, [-0.76, -0.42, 0.42, 0.76]], [1.46, [0]]]),
-      ...wall(true, [[0.58, [-0.48, 0, 0.48]]]),
-    ],
-  },
-  tower: {
-    width: 1.25, height: 2.55, depth: 1.25, rise: 1.3,
-    windows: [
-      ...wall(false, [[0.58, [-0.4, 0.4]], [1.2, [-0.26, 0.26]], [1.76, [-0.26, 0.26]]]),
-      ...wall(true, [[0.58, [0]], [1.2, [0]], [1.76, [0]]]),
-    ],
-  },
-};
-
-export interface House {
-  id: number;
-  kind: HouseKind;
-  x: number;
-  z: number;
-  /** Positive turns the front toward the right. */
-  yaw: number;
-}
-
-const TURN = Math.PI / 4;
-
-export const HOUSES: House[] = (
-  [
-    ['tower', 0, -4.5, 1],
-    ['tall', -2.05, -3.15, 1],
-    ['tall', 2.1, -3.2, -1],
-    ['cottage', -4.5, -0.45, 1],
-    ['tall', 4.3, -1.35, -1],
-    ['bakery', -3.25, 2, 1],
-    ['cottage', 3.35, 1.95, -1],
-    ['cottage', -1.3, 3.55, 1],
-    ['cottage', 1.35, 3.6, -1],
-  ] as [HouseKind, number, number, number][]
-).map(([kind, x, z, side], id) => ({ id, kind, x, z, yaw: side * TURN }));
-
-/** The fountain in the middle of the village, where the light begins. */
-export const LAMP = { x: 0, y: 0.95, z: -0.9 };
-
-export const TREES: { x: number; z: number; size: number; pine: boolean }[] = [
-  { x: -1.05, z: -4.6, size: 0.8, pine: true },
-  { x: 1.25, z: -4.55, size: 0.85, pine: false },
-  { x: -3.45, z: -2.35, size: 0.8, pine: false },
-  { x: 3.45, z: -2.5, size: 0.75, pine: true },
-  { x: -5.55, z: -0.1, size: 0.6, pine: true },
-  { x: 5.5, z: -0.35, size: 0.65, pine: false },
-  { x: -4.55, z: 1.25, size: 0.65, pine: false },
-  { x: 4.6, z: 1.15, size: 0.6, pine: true },
-  { x: 0.05, z: 4.35, size: 0.6, pine: false },
-  { x: -2.35, z: 3.2, size: 0.55, pine: true },
+/** Lights painted on the picture. */
+const WINDOWS: Point[] = [
+  [246, 368], [230, 425], [270, 447], [343, 381],
+  [445, 283], [362, 333],
+  [758, 150], [667, 216], [780, 206],
+  [957, 192], [934, 246], [975, 265], [1045, 262], [1046, 205],
+  [1233, 332], [1213, 410], [1254, 393], [1134, 341],
+  [581, 603],
+];
+const LANTERNS: Point[] = [
+  [847, 270], [987, 385], [315, 450], [378, 428], [420, 350], [477, 328], [1106, 394], [1158, 415],
 ];
 
-/** The middle of the stream, from one edge of the tray to the other. */
-export const STREAM: [number, number][] = [
-  [6, 0.3], [4.6, 0.3], [2.9, 0.35], [1.5, 1.3], [0, 1.75], [-1.3, 1.25], [-2.35, 0], [-3.1, -1.3], [-4.3, -2],
+/** Fairy lights strung along roofs and rails, from end to end. */
+const STRINGS: Point[][] = [
+  [[278, 294], [350, 332], [405, 386]], [[200, 378], [290, 414]],
+  [[365, 198], [452, 240], [502, 286]], [[318, 288], [400, 322]],
+  [[628, 162], [665, 115], [775, 78]], [[712, 200], [815, 168]],
+  [[950, 118], [1057, 162], [1098, 208]], [[905, 200], [1000, 244]],
+  [[1080, 345], [1128, 294], [1222, 258]], [[1185, 390], [1288, 352]],
+  [[510, 480], [582, 522], [630, 556]], [[445, 548], [535, 594]],
+  [[635, 397], [683, 361], [734, 329], [783, 317], [829, 328]],
+  [[706, 434], [759, 397], [809, 368], [858, 361], [908, 363]],
+  [[177, 432], [268, 483]], [[407, 415], [453, 438]], [[505, 328], [550, 352]], [[1058, 385], [1080, 374]],
+  [[625, 235], [673, 257]],
+];
+const TREES: Point[] = [
+  [150, 262], [115, 300], [165, 296], [200, 312], [112, 340], [165, 336],
+  [828, 50], [800, 88], [848, 92], [822, 122], [888, 100], [865, 145], [905, 145],
+  [1365, 283], [1328, 312], [1402, 318], [1318, 350], [1364, 330], [1400, 360],
+  [872, 520], [842, 566], [905, 572], [874, 562], [680, 595], [655, 660], [714, 652], [682, 640],
+];
+const FLOWERS: Point[] = [
+  [315, 527], [450, 480], [520, 382], [645, 583], [758, 312], [815, 260], [970, 312], [938, 430], [1130, 518],
+  [1248, 488], [1305, 405], [758, 528], [828, 630], [885, 660], [812, 592], [712, 738], [745, 700], [625, 690],
+  [415, 465], [738, 495], [715, 290], [897, 250], [1178, 520], [1320, 450], [120, 415], [350, 515], [1385, 420],
+  [600, 440], [940, 480], [1040, 505], [1000, 478], [690, 700], [575, 690], [435, 620], [165, 455],
+];
+/** Small lights set into the stone path. */
+const PATH: Point[] = [
+  [470, 408], [520, 440], [430, 520], [378, 560], [570, 500], [640, 490], [690, 540], [720, 610], [765, 650], [800, 690],
+  [900, 320], [960, 352], [1020, 335], [1060, 440], [1100, 470], [1160, 478], [1220, 510], [775, 275], [840, 300],
+];
+const WATER: Point[] = [
+  [540, 300], [545, 340], [620, 330], [640, 360], [795, 470], [850, 460], [860, 495], [915, 535], [960, 530], [1000, 570],
+  [955, 580], [1050, 565], [1100, 585], [1010, 625], [960, 635], [1070, 615],
 ];
 
-export const LAMP_POSTS: [number, number][] = [
-  [-1.25, -0.2], [1.25, -0.2], [-1.15, -1.95], [1.15, -1.95], [0, 2.75], [-2.75, 0.95],
-  [2.6, 1.35], [3.05, -0.55], [-3.35, -0.75], [-0.05, -3.05], [-2.1, 2.55], [2.35, 3.05],
-];
-export const POST_HEIGHT = 0.95;
-
-/** Tall poles that carry strings of bulbs. */
-export const POLES: [number, number][] = [
-  [-1.9, 0.6], [0, 1.05], [1.95, 0.55], [1.9, -1.65], [-1.9, -1.55], [-3.75, 0.55], [3.6, 0.75], [0.05, 3.1],
-];
-export const POLE_HEIGHT = 1.75;
-const POLE_PAIRS = [[0, 1], [1, 2], [2, 3], [3, 4], [4, 0], [0, 5], [2, 6], [1, 7]];
-
-const FLOWER_BEDS: [number, number][][] = [
-  [[-0.75, 0.25], [-0.4, 0.45], [0.4, 0.45], [0.75, 0.25]],
-  [[-0.55, 5.3], [-0.2, 5.55], [0.2, 5.55], [0.55, 5.3], [0, 5.15]],
-  [[-2.95, 3.05], [-2.6, 3.3], [-2.25, 3.65], [-1.95, 4]],
-  [[2.95, 3.05], [2.6, 3.4], [2.25, 3.75], [1.95, 4.05]],
-  [[-5.35, 0.7], [-5, 1], [-4.65, 1.95], [-4.25, 1.75]],
-  [[5.35, 0.65], [5.0, 0.95], [4.55, 1.55], [4.2, 1.7]],
-  [[-1.3, 5], [-0.95, 4.95], [-1.55, 4.65], [1.3, 5], [0.95, 4.95], [1.6, 4.65]],
-  [[0.6, -2.9], [0.6, -2.5], [-0.6, -2.5], [-0.65, -2.9]],
-  [[-3.2, -0.2], [-3.05, 0.2], [2.4, -0.5], [2.45, -0.9]],
-  [[5.4, -0.75], [5.65, -0.35], [3.4, -0.2], [3.75, -0.35]],
-  [[-0.7, 2.3], [-0.4, 2.45], [0.45, 2.4], [0.75, 2.25], [1.95, 1.95], [2.15, 1.7]],
-  [[-1.6, 2.2], [-1.85, 1.9], [-2.15, 1.55]],
-];
-
-const CLUSTER_SIZES = [5, 3, 7, 4, 6, 8, 3, 5];
+const STEP = 40;
+const CLOSEST = 27;
+/** Lights this close together pass light to each other. */
+export const REACH = 58;
+const CLUSTER_SIZES = [4, 3, 6, 3, 5, 7, 3, 4];
 const COLORS = 5;
-const CLOSEST = 0.17;
-const COS = Math.cos(VIEW_PITCH);
-const SIN = Math.sin(VIEW_PITCH);
 
-/** Whether a house stands between a point and the camera. */
-export function hiddenByHouse(x: number, y: number, z: number, own: number | null = null): boolean {
-  return HOUSES.some((h) => {
-    if (h.id === own) return false;
-    const s = SHAPES[h.kind];
-    for (let t = 0.1; t < 9; t += 0.06) {
-      const py = y + t * SIN;
-      const pz = z + t * COS;
-      const dx = x - h.x;
-      const dz = pz - h.z;
-      const side = Math.abs(dx * Math.cos(h.yaw) - dz * Math.sin(h.yaw));
-      const front = Math.abs(dx * Math.sin(h.yaw) + dz * Math.cos(h.yaw));
-      const roof = py < s.height ? 0 : (py - s.height) / s.rise;
-      if (roof < 1 && side < (s.width / 2 + 0.15) * (1 - roof) && front < s.depth / 2 + 0.15) return true;
-    }
-    return false;
-  });
-}
-
-function build(): { town: Town; strings: number[][] } {
+function build(): Town {
   const spots: Spot[] = [];
-
-  const add = (kind: SpotKind, x: number, y: number, z: number, yaw = 0, house: number | null = null): number => {
-    spots.push({ id: spots.length, color: 0, kind, x, y, z, yaw, neighbors: [], house });
-    return spots.length - 1;
-  };
-  /** Adds a spot only where it can be seen and touches no other. */
-  const offer = (kind: SpotKind, x: number, y: number, z: number): number[] => {
-    const v = y * COS - z * SIN;
-    const crowded = spots.some((s) => Math.hypot(s.x - x, s.y * COS - s.z * SIN - v) < CLOSEST);
-    return crowded || hiddenByHouse(x, y, z) ? [] : [add(kind, x, y, z)];
-  };
-  const link = (a: number, b: number): void => {
-    if (a === b || spots[a].neighbors.includes(b)) return;
-    spots[a].neighbors.push(b);
-    spots[b].neighbors.push(a);
-  };
-  const chain = (ids: number[]): number[] => {
-    for (let i = 1; i < ids.length; i++) link(ids[i - 1], ids[i]);
-    return ids;
+  const offer = (kind: SpotKind, [x, y]: Point): void => {
+    const crowded = [...spots, LAMP].some((s) => Math.hypot(s.x - x, s.y - y) < CLOSEST);
+    if (!crowded) spots.push({ id: spots.length, color: 0, kind, x: Math.round(x), y: Math.round(y), neighbors: [] });
   };
 
-  const groups: number[][] = [];
-
-  for (const h of HOUSES) {
-    const shape = SHAPES[h.kind];
-    // The camera sees the front and one side wall.
-    const sideTurn = h.yaw > 0 ? -Math.PI / 2 : Math.PI / 2;
-    const corner = h.yaw > 0 ? -1 : 1;
-    const ids = shape.windows.map((w) => {
-      const facing = h.yaw + (w.side ? sideTurn : 0);
-      const out = (w.side ? shape.width : shape.depth) / 2 + 0.04;
-      const x = h.x + Math.sin(facing) * out + Math.cos(facing) * w.u;
-      const z = h.z + Math.cos(facing) * out - Math.sin(facing) * w.u;
-      return add('window', x, w.y, z, facing, h.id);
-    });
-    shape.windows.forEach((a, i) => {
-      shape.windows.forEach((b, j) => {
-        if (j <= i) return;
-        const near = Math.hypot(a.u - b.u, a.y - b.y) < 1.1;
-        const aroundCorner = a.side !== b.side && Math.abs(a.y - b.y) < 0.1;
-        const front = a.side ? b : a;
-        const side = a.side ? a : b;
-        const meet = Math.sign(front.u) === corner && Math.sign(side.u) !== corner;
-        if (a.side === b.side ? near : aroundCorner && meet) link(ids[i], ids[j]);
-      });
-    });
-    groups.push(ids);
-  }
-
-  const posts = LAMP_POSTS.map(([x, z]) => add('lantern', x, POST_HEIGHT, z));
-  posts.forEach((id) => groups.push([id]));
-
-  const strings = POLE_PAIRS.map(([a, b]) => {
-    const [ax, az] = POLES[a];
-    const [bx, bz] = POLES[b];
-    const count = Math.max(5, Math.round(Math.hypot(bx - ax, (bz - az) * SIN) / 0.22) - 1);
-    const ids: number[] = [];
-    for (let i = 0; i < count; i++) {
-      const t = (i + 1) / (count + 1);
-      ids.push(
-        ...offer('bulb', ax + (bx - ax) * t, POLE_HEIGHT - Math.sin(t * Math.PI) * 0.34, az + (bz - az) * t),
-      );
+  for (const p of WINDOWS) offer('window', p);
+  for (const p of LANTERNS) offer('lantern', p);
+  for (const line of STRINGS) {
+    for (let i = 1; i < line.length; i++) {
+      const [ax, ay] = line[i - 1];
+      const [bx, by] = line[i];
+      const count = Math.max(1, Math.round(Math.hypot(bx - ax, by - ay) / STEP));
+      for (let k = 0; k <= count; k++) offer('bulb', [ax + ((bx - ax) * k) / count, ay + ((by - ay) * k) / count]);
     }
-    groups.push(chain(ids));
-    return ids;
-  });
-
-  // Little lights hang in the trees.
-  for (const tree of TREES) {
-    const ids = [
-      [-0.5, 0.95, 0.62], [0.08, 0.8, 0.85], [0.55, 1.05, 0.55], [-0.12, 1.4, 0.6], [0.3, 1.6, 0.3],
-    ].flatMap(([dx, y, dz]) => {
-      const narrow = tree.pine ? 1.15 - y * 0.42 : 1;
-      return offer('bulb', tree.x + dx * tree.size * narrow, y * tree.size + 0.15, tree.z + dz * tree.size * narrow);
-    });
-    if (ids.length > 0) groups.push(chain(ids));
   }
+  for (const p of TREES) offer('bulb', p);
+  for (const p of FLOWERS) offer('flower', p);
+  for (const p of PATH) offer('flower', p);
+  for (const p of WATER) offer('water', p);
 
-  // Glowing flowers grow in the gardens, and lilies float on the stream.
-  for (const bed of FLOWER_BEDS) {
-    const ids = bed.flatMap(([x, z]) => offer('flower', x, 0.2, z));
-    if (ids.length > 0) groups.push(chain(ids));
-  }
-  const lilies = STREAM.slice(1).flatMap(([x, z], i) => {
-    const [px, pz] = STREAM[i];
-    return [0.3, 0.72].flatMap((t) => offer('flower', px + (x - px) * t, 0.02, pz + (z - pz) * t + (t - 0.5) * 0.3));
-  });
-  groups.push(chain(lilies));
-
-  connect(spots, groups, link);
-
-  const nearLamp = [...spots]
-    .filter((s) => s.kind !== 'window')
-    .sort((a, b) => reach(a, LAMP) - reach(b, LAMP))
-    .slice(0, 2)
-    .map((s) => s.id);
-  const town = makeTown(spots, nearLamp);
+  connect(spots);
+  const start = [...spots].sort((a, b) => gap(a, LAMP) - gap(b, LAMP)).slice(0, 2);
+  const town = makeTown(spots, start.map((s) => s.id));
   paint(town);
-  return { town, strings };
+  return town;
 }
 
-const reach = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }): number =>
-  Math.hypot(a.x - b.x, (a.y - b.y) * 0.6, a.z - b.z);
+const gap = (a: { x: number; y: number }, b: { x: number; y: number }): number => Math.hypot(a.x - b.x, a.y - b.y);
 
-/** Joins every group to its nearest neighbor group, then joins whatever is still apart. */
-function connect(spots: Spot[], groups: number[][], link: (a: number, b: number) => void): void {
-  const parent = groups.map((_, i) => i);
+/** Links nearby lights, then bridges any islands by their closest pair. */
+function connect(spots: Spot[]): void {
+  const parent = spots.map((_, i) => i);
   const root = (i: number): number => (parent[i] === i ? i : root(parent[i]));
-  const pairs: { a: number; b: number; ga: number; gb: number; d: number }[] = [];
-  groups.forEach((first, ga) => {
-    groups.forEach((second, gb) => {
-      if (gb <= ga) return;
-      let best = { a: -1, b: -1, ga, gb, d: Infinity };
-      for (const a of first) {
-        for (const b of second) {
-          const d = reach(spots[a], spots[b]);
-          if (d < best.d) best = { a, b, ga, gb, d };
-        }
-      }
-      pairs.push(best);
-    });
-  });
-  pairs.sort((p, q) => p.d - q.d);
-  for (const p of pairs) {
-    if (root(p.ga) === root(p.gb)) continue;
-    parent[root(p.ga)] = root(p.gb);
-    link(p.a, p.b);
+  const pairs = spots
+    .flatMap((a) => spots.slice(a.id + 1).map((b) => ({ a, b, d: gap(a, b) })))
+    .sort((p, q) => p.d - q.d);
+  for (const { a, b, d } of pairs) {
+    if (d > REACH && root(a.id) === root(b.id)) continue;
+    parent[root(a.id)] = root(b.id);
+    a.neighbors.push(b.id);
+    b.neighbors.push(a.id);
   }
 }
 
@@ -318,12 +140,8 @@ function paint(town: Town): void {
   }
 }
 
-const first = build();
-
-/** Bulb ids along each string. */
-export const STRINGS: number[][] = first.strings;
-export const STRING_ENDS: [number, number][] = POLE_PAIRS.map(([a, b]) => [a, b]);
+const town = build();
 
 export function firstTown(): Town {
-  return first.town;
+  return town;
 }

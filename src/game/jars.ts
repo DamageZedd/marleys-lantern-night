@@ -18,9 +18,9 @@ export const TARGETS: Record<Difficulty, { random: [number, number]; careful: nu
 
 /** Seeds come from `node tools/find-jars.ts`. */
 export const ORDERS: Record<Difficulty, Order> = {
-  easy: { seed: 2, min: 14, max: 22 },
-  medium: { seed: 10, min: 10, max: 18 },
-  hard: { seed: 44, min: 8, max: 14 },
+  easy: { seed: 4, min: 9, max: 14 },
+  medium: { seed: 6, min: 6, max: 12 },
+  hard: { seed: 6, min: 5, max: 9 },
 };
 
 export function makeJars(town: Town, seed: number, min: number, max: number): Jar[][] {

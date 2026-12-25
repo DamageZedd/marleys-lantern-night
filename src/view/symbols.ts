@@ -97,7 +97,7 @@ export function countTexture(color: number, count: number): CanvasTexture {
   g.strokeStyle = HEX[color];
   g.stroke();
   drawSymbol(g, color, 54, 48, 27, HEX[color]);
-  g.font = '700 58px system-ui, sans-serif';
+  g.font = '700 58px Fredoka, system-ui, sans-serif';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.fillStyle = '#ffffff';
@@ -105,16 +105,68 @@ export function countTexture(color: number, count: number): CanvasTexture {
   return texture(g);
 }
 
-/** Night sky, dark at the top and violet near the horizon. */
-export function skyTexture(): CanvasTexture {
-  const g = canvas(4, 512);
-  const fade = g.createLinearGradient(0, 0, 0, 512);
-  fade.addColorStop(0, '#070b26');
-  fade.addColorStop(0.45, '#141a4a');
-  fade.addColorStop(0.68, '#2c2a66');
-  fade.addColorStop(0.8, '#1a1c46');
-  fade.addColorStop(1, '#0a0d28');
-  g.fillStyle = fade;
-  g.fillRect(0, 0, 4, 512);
+/** A small bead of colored glass with a bright spot. */
+export function beadTexture(): CanvasTexture {
+  const g = canvas(64);
+  const body = g.createRadialGradient(26, 24, 2, 32, 32, 27);
+  body.addColorStop(0, '#ffffff');
+  body.addColorStop(0.45, '#e2e2e2');
+  body.addColorStop(1, '#8f8f8f');
+  g.fillStyle = body;
+  g.beginPath();
+  g.arc(32, 32, 27, 0, Math.PI * 2);
+  g.fill();
+  g.lineWidth = 3;
+  g.strokeStyle = 'rgba(20,14,30,0.75)';
+  g.stroke();
+  return texture(g);
+}
+
+/** The soap bubble that shows the next jar. */
+export function bubbleTexture(): CanvasTexture {
+  const g = canvas(192);
+  const fill = g.createRadialGradient(70, 60, 8, 96, 96, 90);
+  fill.addColorStop(0, 'rgba(255,255,255,0.35)');
+  fill.addColorStop(0.5, 'rgba(190,215,255,0.12)');
+  fill.addColorStop(0.9, 'rgba(200,225,255,0.3)');
+  fill.addColorStop(1, 'rgba(255,255,255,0.75)');
+  g.fillStyle = fill;
+  g.beginPath();
+  g.arc(96, 96, 90, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = 'rgba(255,255,255,0.8)';
+  g.beginPath();
+  g.ellipse(62, 48, 22, 11, -0.6, 0, Math.PI * 2);
+  g.fill();
+  g.font = '700 34px Fredoka, system-ui, sans-serif';
+  g.textAlign = 'center';
+  g.lineWidth = 6;
+  g.strokeStyle = 'rgba(60,35,20,0.85)';
+  g.fillStyle = '#ffeec4';
+  g.strokeText('NEXT', 96, 172);
+  g.fillText('NEXT', 96, 172);
+  return texture(g);
+}
+
+/** The painted firefly, with its glow changed to one color. */
+export function bugTexture(source: CanvasImageSource, width: number, height: number, color: number): CanvasTexture {
+  const g = canvas(width, height);
+  g.drawImage(source, 0, 0, width, height);
+  const pixels = g.getImageData(0, 0, width, height);
+  const { data } = pixels;
+  const hex = HEX[color];
+  const tint = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  for (let i = 0; i < data.length; i += 4) {
+    const light = Math.max(data[i], data[i + 1], data[i + 2]);
+    const warm = Math.min(1, Math.max(0, (data[i] - data[i + 2] - 30) / 60)) * Math.min(1, Math.max(0, (light - 110) / 60));
+    const wing = data[i + 3] < 235 && light > 120 ? 0.75 : 0;
+    const k = Math.max(warm, wing, 0.3);
+    for (let c = 0; c < 3; c++) {
+      const glow = Math.min(255, tint[c] * (0.35 + 0.65 * (light / 255)) + (light / 255) ** 3 * 90);
+      data[i + c] = data[i + c] * (1 - k) + glow * k;
+    }
+    if (k > 0.4) data[i + 3] = Math.min(255, data[i + 3] * 1.9);
+  }
+  g.putImageData(pixels, 0, 0);
   return texture(g);
 }
