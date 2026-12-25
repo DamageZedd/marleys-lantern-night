@@ -40,6 +40,12 @@ export function loadSettings(store: Pick<Storage, 'getItem'> | null): Settings {
   };
 }
 
+/** Records a win. Returns the same settings when it is not a new best. */
+export function withResult(settings: Settings, level: Difficulty, paws: Paws): Settings {
+  if (paws <= settings.best[level]) return settings;
+  return { ...settings, best: { ...settings.best, [level]: paws } };
+}
+
 export function saveSettings(store: Pick<Storage, 'setItem'> | null, settings: Settings): void {
   try {
     store?.setItem(KEY, JSON.stringify(settings));

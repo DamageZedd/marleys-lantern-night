@@ -16,6 +16,8 @@ const FLIGHT_MS = 450;
 const CHAIN_PAUSE_MS = 180;
 const CATCH_UP_SPEED = 2.5;
 const LONGEST_STEP_MS = 50;
+/** A loss comes a beat after the jar has tipped. */
+const LOSE_MS = TIP_MS + 150;
 
 interface Timed {
   event: GameEvent;
@@ -55,6 +57,7 @@ export class Playback {
         last = leaves + FLIGHT_MS;
         return { event, leaves, arrives: last };
       }
+      if (event.type === 'lose') last = Math.max(last, LOSE_MS);
       return { event, leaves: last, arrives: last };
     });
     const pour = events.find((e) => e.type === 'pour');

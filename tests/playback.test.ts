@@ -106,3 +106,12 @@ test('clearing drops everything', () => {
   expect(seen).toEqual([]);
   expect(playback.flights()).toEqual([]);
 });
+
+test('a loss waits until the jar has been knocked over, even when nothing lands', () => {
+  const { seen, playback, run } = recorder();
+  playback.push([pour(), { type: 'lose' }]);
+  run(499);
+  expect(seen.map((s) => s.event.type)).toEqual(['pour']);
+  run(1);
+  expect(seen.map((s) => s.event.type)).toEqual(['pour', 'lose']);
+});

@@ -29,6 +29,14 @@ test.each(SCREENS)('the whole scene fits a %i by %i screen', (width, height) => 
   }
 });
 
+test.each([[360, 720], [360, 800], [412, 915]])('nothing hides behind a 48 pixel navigation bar on a %i by %i phone', (width, height) => {
+  const camera = new PerspectiveCamera();
+  placeCamera(camera, fitCamera(width, height, 48), width / height);
+  const row = (y: number) => ((1 - at(724, y, 0).project(camera).y) / 2) * height;
+  expect(row(STAGE.height - 60)).toBeLessThanOrEqual(height - 48);
+  expect(row(60)).toBeGreaterThanOrEqual(0);
+});
+
 test('depth does not move anything out of place when seen from the front', () => {
   const near = seen(300, 700, 8, 390, 844);
   const far = seen(300, 700, -14, 390, 844);

@@ -10,7 +10,7 @@ import { newGame, paws, tap } from './game/rules.ts';
 import { firstTown } from './game/town.ts';
 import { TAIL_SLOT } from './game/types.ts';
 import type { GameEvent, GameState, Group } from './game/types.ts';
-import { loadSettings, saveSettings } from './settings.ts';
+import { loadSettings, saveSettings, withResult } from './settings.ts';
 import type { Settings } from './settings.ts';
 import { isOpen, LEVELS, Ui } from './ui.ts';
 import { Fireflies } from './view/fireflies.ts';
@@ -65,6 +65,7 @@ async function start(): Promise<void> {
   let chain = 0;
   let peak = 0;
   let tailUsed = false;
+  let opened: Difficulty | null = null;
   let game = 0;
   const point = new Vector3();
 
@@ -140,19 +141,22 @@ async function start(): Promise<void> {
   function finish(): void {
     const earned = paws(state);
     if (earned === 0) return;
-    const following = LEVELS[LEVELS.indexOf(level) + 1];
-    const wasOpen = following && isOpen(following, settings.best);
-    if (earned > settings.best[level]) {
-      settings = { ...settings, best: { ...settings.best, [level]: earned } };
-      saveSettings(store, settings);
-      ui.settings(settings, level);
-    }
+    ui.settings(settings, level);
     cast.setTailFull(false);
     cast.ask('happy');
     flies.celebrate();
     sound.win();
     vibrate([30, 60, 30, 60, 80]);
-    later(900, () => ui.win(earned, level, following && !wasOpen ? following : null));
+    later(900, () => ui.win(earned, level, opened));
+  }
+
+  /** Saves a win at the tap that earned it, in case the game is closed before the celebration. */
+  function saveWin(): void {
+    const following = LEVELS[LEVELS.indexOf(level) + 1];
+    const wasOpen = !following || isOpen(following, settings.best);
+    settings = withResult(settings, level, paws(state));
+    opened = wasOpen ? null : following;
+    saveSettings(store, settings);
   }
 
   function goDark(): void {
@@ -183,6 +187,7 @@ async function start(): Promise<void> {
     const { seed, min, max } = ORDERS[level];
     state = newGame(town, makeJars(town, seed, min, max));
     playback.clear();
+    sound.stopTune();
     ui.clear();
     village.reset();
     flies.reset();
@@ -201,6 +206,7 @@ async function start(): Promise<void> {
     const result = tap(town, state, column);
     if (result.events.length === 0) return;
     state = result.state;
+    if (state.status === 'won') saveWin();
     jars.tip(column);
     cast.ask('knock', column);
     sound.clink();

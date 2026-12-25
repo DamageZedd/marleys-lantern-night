@@ -18,6 +18,7 @@ export class Sound {
   private context: AudioContext | null = null;
   private out: GainNode | null = null;
   private hum: GainNode | null = null;
+  private tune: GainNode | null = null;
   private voices = 0;
   private muted = false;
 
@@ -87,13 +88,27 @@ export class Sound {
     if (this.context && this.hum) this.hum.gain.setTargetAtTime(on ? 0.006 : 0.03, this.context.currentTime, 0.4);
   }
 
+  /** Plays the lullaby on its own channel, so landing notes cannot crowd it out. */
   win(): void {
+    const { context, out } = this;
+    if (!context || !out) return;
+    this.stopTune();
+    const tune = context.createGain();
+    tune.gain.value = 1;
+    tune.connect(out);
+    this.tune = tune;
     let at = 0.2;
     for (const [step, beats] of LULLABY) {
-      this.bell(MIDDLE_C * 2 ** (step / 12), 0.24, at, 1.5);
-      this.bell((MIDDLE_C / 2) * 2 ** (step / 12), 0.1, at, 1.7);
+      this.bell(MIDDLE_C * 2 ** (step / 12), 0.24, at, 1.5, tune);
+      this.bell((MIDDLE_C / 2) * 2 ** (step / 12), 0.1, at, 1.7, tune);
       at += beats * 0.27;
     }
+  }
+
+  /** Cuts the lullaby short when a new game starts. */
+  stopTune(): void {
+    this.tune?.disconnect();
+    this.tune = null;
   }
 
   lose(): void {
@@ -119,24 +134,25 @@ export class Sound {
     this.hum = hum;
   }
 
-  private bell(hz: number, loud: number, delay: number, length: number): void {
+  private bell(hz: number, loud: number, delay: number, length: number, tune: GainNode | null = null): void {
     const { context, out } = this;
-    if (!context || !out || this.muted || this.voices >= MAX_VOICES) return;
+    if (!context || !out || this.muted) return;
+    if (!tune && this.voices >= MAX_VOICES) return;
     const start = context.currentTime + delay;
     const gain = context.createGain();
     gain.gain.setValueAtTime(0, start);
     gain.gain.linearRampToValueAtTime(loud, start + 0.006);
     gain.gain.exponentialRampToValueAtTime(0.0005, start + length);
-    gain.connect(out);
+    gain.connect(tune ?? out);
     const tone = context.createOscillator();
     tone.type = 'sine';
     tone.frequency.value = hz;
     tone.connect(gain);
     tone.start(start);
     tone.stop(start + length + 0.02);
-    this.voices++;
+    if (!tune) this.voices++;
     tone.onended = () => {
-      this.voices--;
+      if (!tune) this.voices--;
       gain.disconnect();
     };
   }

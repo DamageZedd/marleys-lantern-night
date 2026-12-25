@@ -5,6 +5,8 @@ export type Hit = { column: number } | 'marley' | 'kaitlyn' | null;
 export interface CameraFit {
   fov: number;
   distance: number;
+  /** Share of the screen height that the scene moves up, to clear the phone's navigation bar. */
+  lift: number;
 }
 
 /** The scene is laid out in these picture pixels. */
@@ -23,9 +25,11 @@ export function at(x: number, y: number, z: number, target = new Vector3()): Vec
   return target.set(((x - STAGE.width / 2) / UNIT) * shrink, (-(y - STAGE.height / 2) / UNIT) * shrink, z);
 }
 
-export function fitCamera(width: number, height: number): CameraFit {
-  const tall = Math.max((STAGE.height - 60) / UNIT, (STAGE.width - 60) / UNIT / (width / height));
-  return { fov: (2 * Math.atan(tall / 2 / DISTANCE) * 180) / Math.PI, distance: DISTANCE };
+/** Fits the scene to the screen, above a bar of `inset` pixels at the bottom. */
+export function fitCamera(width: number, height: number, inset = 0): CameraFit {
+  const free = height / (height - inset);
+  const tall = Math.max(((STAGE.height - 60) / UNIT) * free, (STAGE.width - 60) / UNIT / (width / height));
+  return { fov: (2 * Math.atan(tall / 2 / DISTANCE) * 180) / Math.PI, distance: DISTANCE, lift: inset / 2 / height };
 }
 
 export function placeCamera(camera: PerspectiveCamera, fit: CameraFit, aspect: number, yaw = 0, pitch = 0): void {
@@ -39,8 +43,15 @@ export function placeCamera(camera: PerspectiveCamera, fit: CameraFit, aspect: n
     Math.cos(yaw) * Math.cos(pitch) * fit.distance,
   );
   camera.lookAt(0, 0, 0);
+  if (fit.lift > 0) camera.setViewOffset(aspect, 1, 0, fit.lift, aspect, 1);
+  else camera.clearViewOffset();
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld();
+}
+
+/** The height of the phone's navigation bar, which the page is drawn behind. */
+function bottomInset(): number {
+  return parseFloat(getComputedStyle(document.body).getPropertyValue('padding-bottom')) || 0;
 }
 
 /** Owns the renderer, camera, and touch input. */
@@ -50,7 +61,7 @@ export class Stage {
   reducedMotion = false;
   private renderer: WebGLRenderer;
   private canvas: HTMLCanvasElement;
-  private fit: CameraFit = { fov: 28, distance: DISTANCE };
+  private fit: CameraFit = { fov: 28, distance: DISTANCE, lift: 0 };
   private targets: Object3D[] = [];
   private tapListener: (hit: Hit) => void = () => {};
   private pointers = new Map<number, { x: number; y: number; dragged: boolean }>();
@@ -65,7 +76,7 @@ export class Stage {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     const resize = () => {
       this.renderer.setSize(window.innerWidth, window.innerHeight, false);
-      this.fit = fitCamera(window.innerWidth, window.innerHeight);
+      this.fit = fitCamera(window.innerWidth, window.innerHeight, bottomInset());
     };
     window.addEventListener('resize', resize);
     resize();

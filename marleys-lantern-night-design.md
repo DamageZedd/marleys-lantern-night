@@ -83,7 +83,7 @@ A small 3D town, like a glowing tabletop model, with Marley and the jars on a wi
 1. Marley knocks the jar over.
 2. Its fireflies fill open spots of their color, nearest to the starting lamp first. Each landing may open more spots, which they can also fill.
 3. Leftover fireflies from that jar take one free branch. Groups never merge, even if their colors match.
-4. Whenever a spot opens, waiting groups of that color launch automatically. The group that has waited longest goes first.
+4. Whenever a spot opens, waiting groups of that color launch automatically. They take turns, oldest first, and each lands all it can before the next one goes.
 5. This repeats until nothing else can land. A branch becomes free when its group is empty.
 
 **How she loses**

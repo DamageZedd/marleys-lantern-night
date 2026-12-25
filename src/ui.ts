@@ -26,6 +26,14 @@ export function isOpen(level: Difficulty, best: Settings['best']): boolean {
   return i === 0 || best[LEVELS[i - 1]] > 0;
 }
 
+/** Runs the action only once a screen has been up for a moment, so leftover taps do nothing. */
+export function afterPause(ms: number, action: () => void, now: () => number = () => performance.now()): () => void {
+  const from = now() + ms;
+  return () => {
+    if (now() >= from) action();
+  };
+}
+
 interface Actions {
   play(level: Difficulty): void;
   change(settings: Partial<Settings>): void;
@@ -124,7 +132,7 @@ export class Ui {
     const again = (): void => this.actions.play(level);
     find('top').hidden = true;
     find('retry').onclick = again;
-    find('shade').onclick = again;
+    find('shade').onclick = afterPause(700, again);
     find('lose').hidden = false;
     find('shade').hidden = false;
   }
