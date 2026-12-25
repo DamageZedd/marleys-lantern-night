@@ -1,49 +1,50 @@
-import type { Difficulty } from './game/jars.ts';
-
 export type Paws = 0 | 1 | 2 | 3;
 
 export interface Settings {
   muted: boolean;
   reducedMotion: boolean;
   strongSymbols: boolean;
-  best: Record<Difficulty, Paws>;
+  /** The highest level that is open. */
+  level: number;
+  /** The best result of every finished level. */
+  paws: Record<number, Paws>;
+  /** Lessons that were already shown. */
+  seen: string[];
 }
 
-const KEY = 'marleys-lantern-night';
+export const KEY = 'marleys-lantern-night-2';
 
-export const DEFAULTS: Settings = {
-  muted: false,
-  reducedMotion: false,
-  strongSymbols: false,
-  best: { easy: 0, medium: 0, hard: 0 },
-};
+export const DEFAULTS: Settings = { muted: false, reducedMotion: false, strongSymbols: false, level: 1, paws: {}, seen: [] };
 
 export function loadSettings(store: Pick<Storage, 'getItem'> | null): Settings {
-  let saved: Partial<Settings> = {};
+  let saved: Partial<Record<keyof Settings, unknown>> = {};
   try {
     const parsed: unknown = JSON.parse(store?.getItem(KEY) ?? 'null');
     if (parsed && typeof parsed === 'object') saved = parsed;
   } catch {
     // Storage is blocked or damaged. Start fresh.
   }
-  const flag = (name: 'muted' | 'reducedMotion' | 'strongSymbols'): boolean =>
-    typeof saved[name] === 'boolean' ? saved[name] : DEFAULTS[name];
-  const best = (name: Difficulty): Paws => {
-    const value = saved.best?.[name];
-    return value === 1 || value === 2 || value === 3 ? value : 0;
-  };
+  const paws: Record<number, Paws> = {};
+  if (saved.paws && typeof saved.paws === 'object') {
+    for (const [level, value] of Object.entries(saved.paws)) {
+      if (Number.isInteger(Number(level)) && (value === 1 || value === 2 || value === 3)) paws[Number(level)] = value;
+    }
+  }
+  const level = saved.level;
   return {
-    muted: flag('muted'),
-    reducedMotion: flag('reducedMotion'),
-    strongSymbols: flag('strongSymbols'),
-    best: { easy: best('easy'), medium: best('medium'), hard: best('hard') },
+    muted: saved.muted === true,
+    reducedMotion: saved.reducedMotion === true,
+    strongSymbols: saved.strongSymbols === true,
+    level: typeof level === 'number' && Number.isInteger(level) && level > 0 ? level : 1,
+    paws,
+    seen: Array.isArray(saved.seen) ? saved.seen.filter((s): s is string => typeof s === 'string') : [],
   };
 }
 
-/** Records a win. Returns the same settings when it is not a new best. */
-export function withResult(settings: Settings, level: Difficulty, paws: Paws): Settings {
-  if (paws <= settings.best[level]) return settings;
-  return { ...settings, best: { ...settings.best, [level]: paws } };
+/** Records a win: opens the next level and keeps the best paws. */
+export function withResult(settings: Settings, level: number, paws: Paws): Settings {
+  const best = Math.max(paws, settings.paws[level] ?? 0) as Paws;
+  return { ...settings, level: Math.max(settings.level, level + 1), paws: { ...settings.paws, [level]: best } };
 }
 
 export function saveSettings(store: Pick<Storage, 'setItem'> | null, settings: Settings): void {

@@ -2,15 +2,16 @@ export const BRANCHES = 5;
 export const TAIL_SLOT = 5;
 
 export type Color = 0 | 1 | 2 | 3 | 4 | 5;
-export type SpotKind = 'window' | 'lantern' | 'bulb' | 'flower' | 'water';
+export type SpotKind = 'post' | 'house' | 'tree' | 'water';
 
-/** A light in the village. Positions are pixels on the village picture. */
+/** A lantern in the village. x is right, y is up, z is toward the front. */
 export interface Spot {
   id: number;
   color: Color;
   kind: SpotKind;
   x: number;
   y: number;
+  z: number;
   neighbors: number[];
 }
 

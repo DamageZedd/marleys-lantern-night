@@ -3,26 +3,26 @@ import { App } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { Vector3 } from 'three';
 import { Sound } from './audio/sound.ts';
-import { makeJars, ORDERS } from './game/jars.ts';
-import type { Difficulty } from './game/jars.ts';
+import { level as build, preview } from './game/levels.ts';
+import type { Level } from './game/levels.ts';
 import { solve } from './game/players.ts';
 import { newGame, paws, tap } from './game/rules.ts';
-import { firstTown } from './game/town.ts';
-import { TAIL_SLOT } from './game/types.ts';
+import { BRANCHES, TAIL_SLOT } from './game/types.ts';
 import type { GameEvent, GameState, Group } from './game/types.ts';
-import { loadSettings, saveSettings, withResult } from './settings.ts';
+import { KEY, loadSettings, saveSettings, withResult } from './settings.ts';
 import type { Settings } from './settings.ts';
-import { isOpen, LEVELS, Ui } from './ui.ts';
+import { Ui } from './ui.ts';
 import { Fireflies } from './view/fireflies.ts';
 import { JarsView } from './view/jarsView.ts';
-import { loadArt, room } from './view/layers.ts';
 import { Cast } from './view/marley.ts';
+import { loadModels } from './view/models.ts';
 import { Playback } from './view/playback.ts';
+import { room } from './view/room.ts';
 import { Stage } from './view/stage.ts';
-import { bugTexture } from './view/symbols.ts';
 import { TownView } from './view/townView.ts';
 
 const DARK_MS = 1200;
+const SEASON = { spring: 'Blossom Season', summer: 'Summer Evening', autumn: 'Harvest Moon', winter: 'First Snow' };
 
 function storage(): Storage | null {
   try {
@@ -33,31 +33,29 @@ function storage(): Storage | null {
 }
 
 async function start(): Promise<void> {
-  await document.fonts.load('700 40px Fredoka').catch(() => []);
-  const art = await loadArt();
-  const town = firstTown();
+  let ui: Ui | null = null;
+  const showLoading = (share: number): void => document.querySelector('#load i')?.setAttribute('style', `width:${Math.round(share * 100)}%`);
+  const [{ models, faces }] = await Promise.all([loadModels(showLoading), document.fonts.load('700 40px Fredoka').catch(() => [])]);
   const stage = new Stage(document.querySelector<HTMLCanvasElement>('#game')!);
   const { scene } = stage;
-
-  const wall = room(art.room);
-  scene.add(wall);
-  const bugMaps = [0, 1, 2, 3, 4].map((c) => bugTexture(art.bug.texture.image as CanvasImageSource, 200, 192, c));
-  const cast = new Cast(stage, art);
-  const village = new TownView(scene, town, art.village);
-  const jars = new JarsView(scene, art.jar, bugMaps);
-  const flies = new Fireflies(scene, bugMaps, art.branch);
+  room(scene, models);
+  const cast = new Cast(stage, models, faces);
+  const village = new TownView(scene, models);
+  const jars = new JarsView(scene, models);
+  const flies = new Fireflies(scene, models, stage.camera);
   const sound = new Sound();
-  flies.mouth = (column, target) => jars.mouth(column, target);
-  flies.spot = (id, target) => village.spotPosition(id, target);
-  flies.spotColor = (id) => town.spots[id].color;
-  jars.hitBoxes.forEach((box, column) => stage.addTarget(box, { column }));
 
   const store = storage();
   let settings: Settings = loadSettings(store);
-  if (!store?.getItem('marleys-lantern-night') && matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    settings = { ...settings, reducedMotion: true };
+  let fresh = true;
+  try {
+    fresh = !store?.getItem(KEY);
+  } catch {
+    // Storage is blocked. Treat this as a first visit.
   }
-  let level: Difficulty = LEVELS.filter((l) => isOpen(l, settings.best)).at(-1) ?? 'easy';
+  if (fresh && matchMedia('(prefers-reduced-motion: reduce)').matches) settings = { ...settings, reducedMotion: true };
+
+  let current: Level;
   let state: GameState;
   let waiting: Group[] = [];
   let lit = 0;
@@ -65,12 +63,18 @@ async function start(): Promise<void> {
   let chain = 0;
   let peak = 0;
   let tailUsed = false;
-  let opened: Difficulty | null = null;
+  let taps = 0;
   let game = 0;
   const point = new Vector3();
 
+  flies.mouth = (column, target) => jars.mouth(column, target);
+  flies.spot = (id, target) => village.spotPosition(id, target);
+  flies.spotColor = (id) => current.town.spots[id].color;
+  flies.tail = (i, target) => cast.tail(i, target);
+  jars.hitBoxes.forEach((box, column) => stage.addTarget(box, { column }));
+
   const playback = new Playback(show);
-  const ui = new Ui({
+  ui = new Ui({
     play,
     change(change) {
       settings = { ...settings, ...change };
@@ -84,22 +88,42 @@ async function start(): Promise<void> {
     stage.reducedMotion = settings.reducedMotion;
     flies.reducedMotion = settings.reducedMotion;
     village.setStrongSymbols(settings.strongSymbols);
-    ui.settings(settings, level);
+    ui!.settings(settings, current.number, SEASON[current.village.season]);
   }
+
+  /** Shows a lesson the first time it matters. */
+  function teach(lesson: string, text: string, ms = 4200): void {
+    if (settings.seen.includes(lesson)) return;
+    settings = { ...settings, seen: [...settings.seen, lesson] };
+    saveSettings(store, settings);
+    ui!.tip(text, ms);
+  }
+
+  /** Lights up what can be done next: lanterns within reach, and jars worth tapping. */
+  function guide(): void {
+    const playing = state.status === 'playing';
+    village.showReady(state);
+    const useful = [0, 1, 2].map((c) => playing && state.columns[c].length > 0 && preview(current.town, state, c).length > 0);
+    jars.setUseful(useful);
+    const helping = playing && (current.number === 1 || (current.number <= 3 && taps === 0));
+    const best = [0, 1, 2].filter((c) => useful[c]).sort((a, b) => preview(current.town, state, b).length - preview(current.town, state, a).length)[0];
+    pointing = helping && best !== undefined ? best : null;
+  }
+  let pointing: number | null = null;
 
   function showWaiting(next: Group[]): void {
     waiting = next;
     peak = Math.max(peak, waiting.length);
     flies.showWaiting(waiting);
     const tailFull = waiting.some((g) => g.slot === TAIL_SLOT);
+    if (tailFull && !tailUsed) ui!.tip("Branches full! They're on Marley's tail!", 3500, true);
     tailUsed ||= tailFull;
     cast.setTailFull(tailFull);
     sound.tension(tailFull);
-    ui.warn(tailFull);
   }
 
   function showProgress(): void {
-    ui.progress(lit, town.spots.length, tailUsed ? 1 : peak > 3 ? 2 : 3);
+    ui!.progress(lit, current.town.spots.length, tailUsed ? 1 : peak > 3 ? 2 : 3);
   }
 
   /** Shows one thing that happened, at the moment it reaches the eye. */
@@ -107,11 +131,13 @@ async function start(): Promise<void> {
     switch (event.type) {
       case 'pour':
         chain = 0;
-        flies.sparkle(jars.mouth(event.column, point), event.jar.color, 14);
+        flies.sparkle(jars.mouth(event.column, point), event.jar.color, 16);
+        stage.shake();
         break;
       case 'land':
         lit++;
-        village.setLit(event.spot, true);
+        village.setLit(event.spot);
+        flies.sparkle(village.spotPosition(event.spot, point), current.town.spots[event.spot].color, 5, 0.6);
         sound.land(landings++, event.chain);
         if (event.from !== 'jar') {
           const from = event.from;
@@ -119,8 +145,9 @@ async function start(): Promise<void> {
         }
         if (event.chain > chain) {
           chain = event.chain;
+          teach('chain', 'New light set the waiting fireflies free!');
           if (chain >= 2) {
-            ui.chain(chain);
+            ui!.chain(chain);
             sound.chain(chain);
             cast.ask('wow');
           }
@@ -128,6 +155,8 @@ async function start(): Promise<void> {
         break;
       case 'park':
         showWaiting([...waiting, { slot: event.slot, color: event.color, count: event.count }]);
+        teach('wait', 'No lantern for them yet, so they wait on a branch.');
+        if (waiting.length === BRANCHES - 1) teach('full', 'Careful! When all five branches are full, you are almost out of room.');
         break;
       case 'win':
         finish();
@@ -141,39 +170,33 @@ async function start(): Promise<void> {
   function finish(): void {
     const earned = paws(state);
     if (earned === 0) return;
-    ui.settings(settings, level);
+    ui!.settings(settings, current.number, SEASON[current.village.season]);
     cast.setTailFull(false);
     cast.ask('happy');
     flies.celebrate();
     sound.win();
     vibrate([30, 60, 30, 60, 80]);
-    later(900, () => ui.win(earned, level, opened));
-  }
-
-  /** Saves a win at the tap that earned it, in case the game is closed before the celebration. */
-  function saveWin(): void {
-    const following = LEVELS[LEVELS.indexOf(level) + 1];
-    const wasOpen = !following || isOpen(following, settings.best);
-    settings = withResult(settings, level, paws(state));
-    opened = wasOpen ? null : following;
-    saveSettings(store, settings);
+    later(1100, () => ui!.win(earned, current.number));
+    // Get the next town ready while the player celebrates.
+    later(1500, () => build(current.number + 1));
   }
 
   function goDark(): void {
+    const left = current.town.spots.length - lit;
     flies.driftAway();
     showWaiting([]);
     village.goDark(DARK_MS);
     cast.ask('yawn');
     sound.lose();
     vibrate(120);
-    later(DARK_MS, () => ui.lose(level));
+    later(DARK_MS, () => ui!.lose(current.number, left));
   }
 
   /** Runs later, unless a new game has started by then. */
   function later(ms: number, action: () => void): void {
-    const current = game;
+    const now = game;
     window.setTimeout(() => {
-      if (current === game) action();
+      if (now === game) action();
     }, ms);
   }
 
@@ -181,40 +204,54 @@ async function start(): Promise<void> {
     if (!settings.reducedMotion) navigator.vibrate?.(pattern);
   }
 
-  function play(next: Difficulty): void {
+  function play(number: number): void {
     game++;
-    level = next;
-    const { seed, min, max } = ORDERS[level];
-    state = newGame(town, makeJars(town, seed, min, max));
+    const again = current?.number === number;
+    current = build(number);
+    state = newGame(current.town, current.columns);
     playback.clear();
     sound.stopTune();
-    ui.clear();
-    village.reset();
+    ui!.clear();
+    if (again) village.reset();
+    else village.show(current);
     flies.reset();
-    lit = 0;
-    chain = 0;
-    peak = 0;
+    lit = chain = peak = taps = 0;
     tailUsed = false;
     showWaiting([]);
     cast.ask('idle');
     jars.setColumns(state.columns);
-    ui.settings(settings, level);
+    applySettings();
     showProgress();
+    guide();
+    if (number === 1) ui!.tip('Tap a glowing jar!');
+    else if (number === 2) teach('color', 'Fireflies only light lanterns of their own color.', 5000);
   }
 
   function pour(column: number): void {
-    const result = tap(town, state, column);
+    const result = tap(current.town, state, column);
     if (result.events.length === 0) return;
     state = result.state;
-    if (state.status === 'won') saveWin();
+    taps++;
+    if (state.status === 'won') {
+      settings = withResult(settings, current.number, paws(state));
+      saveSettings(store, settings);
+    }
     jars.tip(column);
     cast.ask('knock', column);
     sound.clink();
     vibrate(18);
+    village.showHint([]);
     playback.push(result.events);
+    guide();
+    if (current.number === 1 && taps === 1) ui!.tip('Light every lantern!', 3000);
   }
 
-  stage.onTap((hit) => {
+  stage.onHold = (hit) => {
+    const column = hit && typeof hit === 'object' ? hit.column : null;
+    jars.setHeld(column);
+    village.showHint(column === null ? [] : preview(current.town, state, column));
+  };
+  stage.onTap = (hit) => {
     sound.unlock();
     if (hit === 'marley') {
       if (state.status !== 'playing' || waiting.some((g) => g.slot === TAIL_SLOT)) return;
@@ -223,51 +260,50 @@ async function start(): Promise<void> {
       vibrate([20, 30, 20, 30, 20]);
     } else if (hit === 'kaitlyn') {
       if (state.status === 'playing') cast.ask('wow');
-    } else if (hit) pour(hit.column);
-  });
+    } else if (hit && typeof hit === 'object') pour(hit.column);
+  };
   document.addEventListener('pointerdown', () => sound.unlock());
-
   if (Capacitor.isNativePlatform()) {
     // The phone's back button closes the menu first, then leaves the game.
     void App.addListener('backButton', () => {
-      if (ui.menuOpen) ui.openMenu(false);
+      if (ui!.menuOpen) ui!.openMenu(false);
       else void App.minimizeApp();
     });
   }
 
-  play(level);
-  applySettings();
-  ui.ready();
+  let playing = false;
+  play(settings.level);
+  ui.tip('');
   stage.start((dt) => {
     playback.update(dt);
     flies.showFlights(playback.flights());
-    const share = village.share;
-    wall.material.color.setRGB(0.6 + 0.4 * share, 0.62 + 0.36 * share, 0.8 + 0.14 * share);
-    cast.setLight(share);
+    stage.setGlow(village.share);
     cast.update(dt);
     village.update(dt);
     jars.update(dt);
     flies.update(dt);
+    ui!.hand(playing && pointing !== null && playback.idle ? stage.toScreen(jars.top(pointing, point)) : null);
+  });
+  ui.welcome(settings.level, () => {
+    playing = true;
+    play(current.number);
   });
 
   if (import.meta.env.DEV) {
-    const demo = new URLSearchParams(location.search).get('demo');
     Object.assign(window, {
       pour,
       play,
       state: () => state,
-      solution: () => solve(town, state.columns, 3),
+      solution: () => solve(current.town, state.columns, 3, 20_000),
       worst: () =>
         [0, 1, 2]
           .filter((c) => state.columns[c].length > 0)
-          .sort((a, b) => tap(town, state, b).state.waiting.length - tap(town, state, a).state.waiting.length)[0],
-      demo,
+          .sort((a, b) => tap(current.town, state, b).state.waiting.length - tap(current.town, state, a).state.waiting.length)[0],
     });
   }
 }
 
 start().catch((error: unknown) => {
   console.error(error);
-  document.getElementById('loading')!.textContent =
-    'The fireflies could not wake up. Please close the game and open it again.';
+  document.getElementById('loading')!.textContent = 'The fireflies could not wake up. Please close the game and open it again.';
 });

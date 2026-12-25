@@ -1,6 +1,5 @@
 import { expect, test } from 'vitest';
-import { DEFAULTS } from '../src/settings.ts';
-import { afterPause, isOpen } from '../src/ui.ts';
+import { afterPause, menuLevels } from '../src/ui.ts';
 
 test('a tap left over from fast play does not skip a new screen', () => {
   let now = 1000;
@@ -14,9 +13,8 @@ test('a tap left over from fast play does not skip a new screen', () => {
   expect(runs).toBe(1);
 });
 
-test('each level opens after the one before it is finished', () => {
-  expect(isOpen('easy', DEFAULTS.best)).toBe(true);
-  expect(isOpen('medium', DEFAULTS.best)).toBe(false);
-  expect(isOpen('medium', { easy: 1, medium: 0, hard: 0 })).toBe(true);
-  expect(isOpen('hard', { easy: 1, medium: 0, hard: 0 })).toBe(false);
+test('the menu offers every open level, newest first', () => {
+  expect(menuLevels(1)).toEqual([1]);
+  expect(menuLevels(4)).toEqual([4, 3, 2, 1]);
+  expect(menuLevels(1000).length).toBe(200);
 });

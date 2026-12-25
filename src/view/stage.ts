@@ -1,82 +1,141 @@
-import { Object3D, PerspectiveCamera, Raycaster, Scene, Vector2, Vector3, WebGLRenderer } from 'three';
+import {
+  ACESFilmicToneMapping,
+  Color,
+  DirectionalLight,
+  HemisphereLight,
+  Object3D,
+  PCFSoftShadowMap,
+  PerspectiveCamera,
+  PMREMGenerator,
+  PointLight,
+  Raycaster,
+  Scene,
+  Vector2,
+  Vector3,
+  WebGLRenderer,
+} from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-export type Hit = { column: number } | 'marley' | 'kaitlyn' | null;
+export type Hit = { column: number } | 'marley' | 'kaitlyn' | 'town' | null;
 
-export interface CameraFit {
-  fov: number;
+/** The point the camera looks at, and how steeply it looks down. */
+const LOOK = new Vector3(0, 1.6, 0.6);
+const PITCH = (36 * Math.PI) / 180;
+const FOV = 26;
+/** Points that must always be on screen: the tray corners, the jars, and the tops of the heads. */
+export const FRAME: [number, number, number][] = [
+  [-5.75, 0, 0], [5.75, 0, 0], [-4.7, 0, 10.4], [4.7, 0, 10.4], [-4.6, 7.4, -7], [4.6, 7.4, -7],
+];
+const TAP_SLOP_PX = 14;
+const MAX_YAW = 0.42;
+const MAX_PITCH = 0.16;
+const SLOW_FRAME_MS = 24;
+
+export interface Fit {
   distance: number;
-  /** Share of the screen height that the scene moves up, to clear the phone's navigation bar. */
-  lift: number;
+  /** Share of the screen height the scene moves down (+) or up (-), to sit between the title and the phone's bar. */
+  shift: number;
 }
 
-/** The scene is laid out in these picture pixels. */
-export const STAGE = { width: 1449, height: 2900 };
-const UNIT = 100;
-const DISTANCE = 60;
-const TAP_SLOP_PX = 12;
-/** Small enough that the painted sides always face the camera. */
-const MAX_YAW = 0.11;
-const MAX_PITCH = 0.06;
-const SLOW_FRAME_MS = 22;
-
-/** Where a picture pixel sits in 3D at a given depth, so that it looks right from the front. */
-export function at(x: number, y: number, z: number, target = new Vector3()): Vector3 {
-  const shrink = (DISTANCE - z) / DISTANCE;
-  return target.set(((x - STAGE.width / 2) / UNIT) * shrink, (-(y - STAGE.height / 2) / UNIT) * shrink, z);
-}
-
-/** Fits the scene to the screen, above a bar of `inset` pixels at the bottom. */
-export function fitCamera(width: number, height: number, inset = 0): CameraFit {
-  const free = height / (height - inset);
-  const tall = Math.max(((STAGE.height - 60) / UNIT) * free, (STAGE.width - 60) / UNIT / (width / height));
-  return { fov: (2 * Math.atan(tall / 2 / DISTANCE) * 180) / Math.PI, distance: DISTANCE, lift: inset / 2 / height };
-}
-
-export function placeCamera(camera: PerspectiveCamera, fit: CameraFit, aspect: number, yaw = 0, pitch = 0): void {
-  camera.fov = fit.fov;
+export function placeCamera(camera: PerspectiveCamera, fit: Fit, aspect: number, yaw = 0, pitch = 0): void {
+  const p = PITCH + pitch;
+  camera.fov = FOV;
   camera.aspect = aspect;
   camera.near = 5;
-  camera.far = 200;
+  camera.far = 160;
   camera.position.set(
-    Math.sin(yaw) * Math.cos(pitch) * fit.distance,
-    Math.sin(pitch) * fit.distance,
-    Math.cos(yaw) * Math.cos(pitch) * fit.distance,
+    LOOK.x + Math.sin(yaw) * Math.cos(p) * fit.distance,
+    LOOK.y + Math.sin(p) * fit.distance,
+    LOOK.z + Math.cos(yaw) * Math.cos(p) * fit.distance,
   );
-  camera.lookAt(0, 0, 0);
-  if (fit.lift > 0) camera.setViewOffset(aspect, 1, 0, fit.lift, aspect, 1);
-  else camera.clearViewOffset();
-  camera.updateProjectionMatrix();
+  camera.lookAt(LOOK);
+  camera.setViewOffset(aspect, 1, 0, -fit.shift, aspect, 1);
   camera.updateMatrixWorld();
 }
 
-/** The height of the phone's navigation bar, which the page is drawn behind. */
-function bottomInset(): number {
-  return parseFloat(getComputedStyle(document.body).getPropertyValue('padding-bottom')) || 0;
+/** Moves the camera back until everything fits between the `top` and `bottom` margins, in pixels. */
+export function fitCamera(width: number, height: number, top = 0, bottom = 0): Fit {
+  const camera = new PerspectiveCamera();
+  const v = new Vector3();
+  for (let distance = 24; distance < 90; distance += 0.4) {
+    placeCamera(camera, { distance, shift: 0 }, width / height);
+    let low = Infinity;
+    let high = -Infinity;
+    let wide = 0;
+    for (const p of FRAME) {
+      v.set(...p).project(camera);
+      low = Math.min(low, v.y);
+      high = Math.max(high, v.y);
+      wide = Math.max(wide, Math.abs(v.x));
+    }
+    const room = 2 * (1 - (top + bottom) / height);
+    if (wide <= 0.985 && high - low <= room * 0.99) {
+      // Center what is seen between the two margins.
+      const middle = (1 - (2 * top) / height + (-1 + (2 * bottom) / height)) / 2;
+      return { distance, shift: ((low + high) / 2 - middle) / 2 };
+    }
+  }
+  return { distance: 90, shift: 0 };
 }
 
-/** Owns the renderer, camera, and touch input. */
+function inset(side: 'top' | 'bottom'): number {
+  return parseFloat(getComputedStyle(document.body).getPropertyValue(`padding-${side}`)) || 0;
+}
+
+/** Owns the renderer, camera, lights, and touch input. */
 export class Stage {
   readonly scene = new Scene();
   readonly camera = new PerspectiveCamera();
   reducedMotion = false;
+  /** Called when a finger rests on something, and with null when it leaves. */
+  onHold: (hit: Hit) => void = () => {};
+  onTap: (hit: Hit) => void = () => {};
   private renderer: WebGLRenderer;
   private canvas: HTMLCanvasElement;
-  private fit: CameraFit = { fov: 28, distance: DISTANCE, lift: 0 };
+  private fit: Fit = { distance: 40, shift: 0 };
   private targets: Object3D[] = [];
-  private tapListener: (hit: Hit) => void = () => {};
-  private pointers = new Map<number, { x: number; y: number; dragged: boolean }>();
-  private tilt = { yaw: 0, pitch: 0 };
+  private pointers = new Map<number, { x: number; y: number; hit: Hit; dragged: boolean }>();
+  private turn = { yaw: 0, pitch: 0 };
   private time = 0;
   private slowFor = 0;
   private averageFrame = 16;
+  private shakeFor = 0;
+  private hemisphere = new HemisphereLight('#a9b6ff', '#5a3c28', 0.9);
+  private key = new DirectionalLight('#ffd7a3', 2.3);
+  private moon = new DirectionalLight('#7f9bff', 1.1);
+  private warmth = new PointLight('#ffb35c', 0, 22, 1.6);
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
-    this.renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    const resize = () => {
-      this.renderer.setSize(window.innerWidth, window.innerHeight, false);
-      this.fit = fitCamera(window.innerWidth, window.innerHeight, bottomInset());
+    const renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.toneMapping = ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.12;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = PCFSoftShadowMap;
+    this.renderer = renderer;
+    const { scene } = this;
+    scene.background = new Color('#17121f');
+    const blur = new PMREMGenerator(renderer);
+    scene.environment = blur.fromScene(new RoomEnvironment(), 0.05).texture;
+    scene.environmentIntensity = 0.22;
+    blur.dispose();
+
+    this.key.position.set(-9, 17, 13);
+    this.key.castShadow = true;
+    this.key.shadow.mapSize.set(1536, 1536);
+    this.key.shadow.radius = 5;
+    this.key.shadow.bias = -0.0006;
+    this.key.shadow.normalBias = 0.05;
+    Object.assign(this.key.shadow.camera, { left: -11, right: 11, top: 12, bottom: -11, near: 4, far: 45 });
+    this.moon.position.set(12, 9, -9);
+    this.warmth.position.set(0, 3.2, 0.5);
+    scene.add(this.hemisphere, this.key, this.key.target, this.moon, this.warmth);
+
+    const resize = (): void => {
+      const { innerWidth: w, innerHeight: h } = window;
+      renderer.setSize(w, h, false);
+      this.fit = fitCamera(w, h, inset('top') + Math.min(w * 0.32, h * 0.155), inset('bottom') + 8);
     };
     window.addEventListener('resize', resize);
     resize();
@@ -88,15 +147,20 @@ export class Stage {
     this.targets.push(object);
   }
 
-  onTap(listener: (hit: Hit) => void): void {
-    this.tapListener = listener;
+  /** The village lights up the whole room as it wakes. `share` runs from 0 to 1. */
+  setGlow(share: number): void {
+    this.warmth.intensity = 10 + share * 150;
+    this.key.intensity = 1.7 + share * 1.3;
+    this.hemisphere.intensity = 0.75 + share * 0.55;
   }
 
-  /** Where a scene pixel is on the screen, in CSS pixels, seen from the front. */
-  toScreen(x: number, y: number): { x: number; y: number } {
-    const camera = new PerspectiveCamera();
-    placeCamera(camera, this.fit, window.innerWidth / window.innerHeight);
-    const p = at(x, y, 0).project(camera);
+  shake(): void {
+    this.shakeFor = 260;
+  }
+
+  /** Where a point in the scene is on the screen, in CSS pixels. */
+  toScreen(point: Vector3): { x: number; y: number } {
+    const p = point.clone().project(this.camera);
     return { x: ((p.x + 1) / 2) * window.innerWidth, y: ((1 - p.y) / 2) * window.innerHeight };
   }
 
@@ -107,8 +171,14 @@ export class Stage {
       Object.assign(window, {
         skip: (ms: number) => {
           for (let t = 0; t < ms; t += 16) frame(16);
+          this.moveCamera(0);
           this.renderer.render(this.scene, this.camera);
         },
+        view: (yaw: number, pitch: number) => {
+          placeCamera(this.camera, this.fit, window.innerWidth / window.innerHeight, yaw, pitch);
+          this.renderer.render(this.scene, this.camera);
+        },
+        info: () => ({ ...this.renderer.info.render, ...this.renderer.info.memory }),
       });
     }
     this.renderer.setAnimationLoop((now) => {
@@ -124,7 +194,9 @@ export class Stage {
   private listen(): void {
     const { canvas, pointers } = this;
     canvas.addEventListener('pointerdown', (e) => {
-      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, dragged: false });
+      const hit = this.pick(e.clientX, e.clientY);
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, hit, dragged: false });
+      this.onHold(hit);
     });
     canvas.addEventListener('pointermove', (e) => {
       const p = pointers.get(e.pointerId);
@@ -132,16 +204,20 @@ export class Stage {
       const dx = e.clientX - p.x;
       const dy = e.clientY - p.y;
       if (!p.dragged && Math.hypot(dx, dy) < TAP_SLOP_PX) return;
+      if (!p.dragged) this.onHold(null);
       p.dragged = true;
-      this.tilt.yaw = Math.max(-MAX_YAW, Math.min(MAX_YAW, -dx * 0.0011));
-      this.tilt.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, dy * 0.0007));
+      this.turn.yaw = Math.max(-MAX_YAW, Math.min(MAX_YAW, -dx * 0.004));
+      this.turn.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, dy * 0.002));
     });
-    canvas.addEventListener('pointerup', (e) => {
+    const end = (e: PointerEvent, tapped: boolean): void => {
       const p = pointers.get(e.pointerId);
       pointers.delete(e.pointerId);
-      if (p && !p.dragged) this.tapListener(this.pick(e.clientX, e.clientY));
-    });
-    canvas.addEventListener('pointercancel', (e) => pointers.delete(e.pointerId));
+      if (!p || p.dragged) return;
+      this.onHold(null);
+      if (tapped) this.onTap(p.hit);
+    };
+    canvas.addEventListener('pointerup', (e) => end(e, true));
+    canvas.addEventListener('pointercancel', (e) => end(e, false));
   }
 
   private pick(x: number, y: number): Hit {
@@ -153,23 +229,31 @@ export class Stage {
 
   private moveCamera(dt: number): void {
     this.time += dt;
-    const dragging = [...this.pointers.values()].some((p) => p.dragged);
-    if (!dragging) {
-      const ease = Math.exp(-dt / 170);
-      this.tilt.yaw *= ease;
-      this.tilt.pitch *= ease;
+    if (![...this.pointers.values()].some((p) => p.dragged)) {
+      const ease = Math.exp(-dt / 220);
+      this.turn.yaw *= ease;
+      this.turn.pitch *= ease;
     }
-    const sway = this.reducedMotion ? 0 : 1;
-    const yaw = this.tilt.yaw + Math.sin(this.time / 3600) * 0.022 * sway;
-    const pitch = this.tilt.pitch + Math.sin(this.time / 5100) * 0.008 * sway;
-    placeCamera(this.camera, this.fit, window.innerWidth / window.innerHeight, yaw, pitch);
+    this.shakeFor = Math.max(0, this.shakeFor - dt);
+    const calm = this.reducedMotion ? 0 : 1;
+    const jolt = calm * (this.shakeFor / 260) * Math.sin(this.time / 14) * 0.006;
+    placeCamera(
+      this.camera,
+      this.fit,
+      window.innerWidth / window.innerHeight,
+      this.turn.yaw + calm * Math.sin(this.time / 3800) * 0.045 + jolt,
+      this.turn.pitch + calm * Math.sin(this.time / 5300) * 0.012,
+    );
   }
 
-  /** Lowers the resolution if the phone cannot keep up for two seconds. */
+  /** Lowers the detail, one step at a time, if the phone cannot keep up. */
   private adaptQuality(dt: number): void {
     if (dt > 200) return;
     this.averageFrame += (dt - this.averageFrame) * 0.05;
     this.slowFor = this.averageFrame > SLOW_FRAME_MS ? this.slowFor + dt : 0;
-    if (this.slowFor > 2000 && this.renderer.getPixelRatio() > 1.25) this.renderer.setPixelRatio(1.25);
+    if (this.slowFor < 2000) return;
+    this.slowFor = 0;
+    if (this.renderer.getPixelRatio() > 1.25) this.renderer.setPixelRatio(1.25);
+    else this.renderer.shadowMap.autoUpdate = false;
   }
 }

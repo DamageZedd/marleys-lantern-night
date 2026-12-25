@@ -1,3 +1,4 @@
+import { rng } from './random.ts';
 import { newGame, tap } from './rules.ts';
 import type { GameState, Jar, Town } from './types.ts';
 
@@ -5,18 +6,6 @@ export type Pick = (town: Town, state: GameState, random: () => number) => numbe
 
 /** How often the careful player taps without thinking. */
 const MISTAKE_RATE = 0.1;
-
-/** A small repeatable random source (mulberry32). */
-export function rng(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 function fullColumns(state: GameState): number[] {
   return state.columns.flatMap((jars, i) => (jars.length > 0 ? [i] : []));

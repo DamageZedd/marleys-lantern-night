@@ -1,231 +1,488 @@
 import {
   AdditiveBlending,
-  CanvasTexture,
+  BoxGeometry,
+  BufferAttribute,
   Color,
+  ConeGeometry,
+  CylinderGeometry,
+  Group,
   InstancedMesh,
+  LatheGeometry,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
+  MeshStandardMaterial,
   PlaneGeometry,
   Quaternion,
   Scene,
-  ShaderMaterial,
+  SphereGeometry,
+  Vector2,
   Vector3,
 } from 'three';
-import { LAMP, PICTURE } from '../game/town.ts';
-import type { Town } from '../game/types.ts';
-import { layer } from './layers.ts';
-import type { Art, Placement } from './layers.ts';
-import { at } from './stage.ts';
-import { beadTexture, glowTexture, HEX, symbolTexture } from './symbols.ts';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import type { Level } from '../game/levels.ts';
+import { rng } from '../game/random.ts';
+import type { GameState } from '../game/types.ts';
+import { openSpots } from '../game/rules.ts';
+import type { Season } from '../game/village.ts';
+import { copy } from './models.ts';
+import type { Models } from './models.ts';
+import { ground, streamPoints, toTexture, wood } from './paint.ts';
+import { glowTexture, HEX, symbolTexture } from './symbols.ts';
 
-export const VILLAGE: Placement = { x: 80, y: 1665, scale: 0.838, z: 3, relief: 5, order: 20 };
+/** Half the diagonal of the tray in the scene, whatever the size of the village. */
+const REACH = 5.35;
+const TRAY_TOP = 0.72;
+const ORB = 0.3;
+const WOOD = toLazy(() => toTexture(wood('#8a5530', '#3f2210', 3, 8), 1));
+const TINTS: Record<Season, string> = { spring: '#ffd9ee', summer: '#ffffff', autumn: '#ffb060', winter: '#dff0ff' };
+const ROOFS = ['#ffffff', '#ffd2b8', '#e9d8ff', '#cfe6ff'];
 
-const MAP_SCALE = 0.2;
-const POOL = 150;
+function toLazy<T>(make: () => T): () => T {
+  let made: T | undefined;
+  return () => (made ??= make());
+}
 
-/** The village at night. Each lit spot brings back the warm painting around it. */
+/** One village on its wooden tray, with a lantern for every light. */
 export class TownView {
-  private town: Town;
-  private art: Art;
-  private level: Float32Array;
-  private wanted: Float32Array;
-  private flash: Float32Array;
+  readonly root = new Group();
+  private level!: Level;
+  private models: Models;
+  private built = new Group();
+  private scale = 1;
+  private orbs!: InstancedMesh;
+  private glows!: InstancedMesh;
+  private halos!: InstancedMesh;
+  private marks: { mesh: InstancedMesh; spots: number[] }[] = [];
   private colors = HEX.map((h) => new Color(h));
-  private beads: InstancedMesh;
-  private glow: InstancedMesh;
-  private symbols: { mesh: InstancedMesh; spots: number[] }[] = [];
-  private lightCanvas = document.createElement('canvas');
-  private lightMap: CanvasTexture;
-  private pools: HTMLCanvasElement[] = [];
-  private material: ShaderMaterial;
-  private darkenFor = 0;
+  private lit!: Float32Array;
+  private wanted!: Float32Array;
+  private ready!: Float32Array;
+  private flash!: Float32Array;
+  private hint!: Float32Array;
+  private isReady: boolean[] = [];
+  private houses: { mesh: Mesh<never, MeshStandardMaterial> | Mesh; look: MeshStandardMaterial; spots: number[]; awake: number }[] = [];
+  private water: MeshStandardMaterial | null = null;
   private strong = false;
+  private darkFor = 0;
+  private time = 0;
+  private rise = 0;
   private matrix = new Matrix4();
   private position = new Vector3();
-  private scale = new Vector3();
+  private size = new Vector3();
   private turn = new Quaternion();
+  private faceCamera = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI / 4);
+  private flat = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 2);
   private color = new Color();
+  private gray = new Color('#4d4b5c');
 
-  constructor(scene: Scene, town: Town, art: Art) {
-    this.town = town;
-    this.art = art;
-    const count = town.spots.length;
-    this.level = new Float32Array(count);
-    this.wanted = new Float32Array(count);
-    this.flash = new Float32Array(count);
-
-    this.lightCanvas.width = Math.round(PICTURE.width * MAP_SCALE);
-    this.lightCanvas.height = Math.round(PICTURE.height * MAP_SCALE);
-    this.lightMap = new CanvasTexture(this.lightCanvas);
-    this.pools = HEX.map(lightPool);
-
-    this.material = new ShaderMaterial({
-      uniforms: { map: { value: art.texture }, light: { value: this.lightMap }, share: { value: 0 } },
-      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `
-        uniform sampler2D map; uniform sampler2D light; uniform float share; varying vec2 vUv;
-        void main() {
-          vec4 paint = texture2D(map, vUv);
-          vec3 glow = texture2D(light, vUv).rgb;
-          float lit = clamp(max(glow.r, max(glow.g, glow.b)) * 2.1, 0.0, 1.0);
-          // Painted window light: bright and yellow. It stays off until a firefly comes.
-          float pane = smoothstep(0.28, 0.5, paint.r - paint.b) * smoothstep(0.55, 0.8, paint.g);
-          vec3 night = paint.rgb * mix(vec3(0.15, 0.17, 0.34), vec3(0.34, 0.31, 0.42), share);
-          night = mix(night, vec3(0.05, 0.05, 0.11), pane * 0.85);
-          vec3 warm = paint.rgb * (vec3(1.0, 0.93, 0.78) + glow * 0.16) + vec3(1.0, 0.72, 0.3) * pane * 0.45;
-          gl_FragColor = vec4(mix(night, warm, lit), paint.a);
-          #include <colorspace_fragment>
-        }`,
-      transparent: true,
-      depthTest: false,
-      depthWrite: false,
-    });
-    scene.add(layer(art, VILLAGE, this.material, 90) as Mesh);
-
-    const plane = new PlaneGeometry(1, 1);
-    const look = { transparent: true, depthTest: false, depthWrite: false };
-    this.beads = new InstancedMesh(plane, new MeshBasicMaterial({ map: beadTexture(), ...look }), count);
-    this.glow = new InstancedMesh(plane, new MeshBasicMaterial({ map: glowTexture(), blending: AdditiveBlending, ...look }), count);
-    this.beads.renderOrder = 21;
-    this.glow.renderOrder = 22;
-    scene.add(this.beads, this.glow);
-    for (let color = 0; color < 5; color++) {
-      const spots = town.spots.filter((s) => s.color === color).map((s) => s.id);
-      const mesh = new InstancedMesh(plane, new MeshBasicMaterial({ map: symbolTexture(color), ...look }), spots.length);
-      mesh.renderOrder = 23;
-      this.symbols.push({ mesh, spots });
-      scene.add(mesh);
-    }
-    for (const mesh of [this.beads, this.glow, ...this.symbols.map((s) => s.mesh)]) mesh.frustumCulled = false;
-    this.arrange();
-    this.paintAll();
+  constructor(scene: Scene, models: Models) {
+    this.models = models;
+    this.root.rotation.y = -Math.PI / 4;
+    this.root.position.y = TRAY_TOP;
+    this.root.add(this.built);
+    scene.add(this.root);
   }
 
-  /** Where a light is in 3D. */
+  /** Builds the village for a level and puts every lantern out. */
+  show(level: Level): void {
+    this.dispose();
+    this.level = level;
+    this.scale = REACH / (level.village.half * Math.SQRT2 * 1.06);
+    this.root.scale.setScalar(this.scale);
+    this.rise = 0;
+    this.buildTray();
+    this.buildTown();
+    this.buildLanterns();
+    this.reset();
+  }
+
+  get lightScale(): number {
+    return this.scale;
+  }
+
+  /** Where a lantern is in the scene. */
   spotPosition(id: number, target: Vector3): Vector3 {
-    const s = this.town.spots[id];
-    const depth = this.art.depth(s.x / PICTURE.width, s.y / PICTURE.height);
-    return at(VILLAGE.x + s.x * VILLAGE.scale, VILLAGE.y + s.y * VILLAGE.scale, VILLAGE.z + (depth - 0.5) * VILLAGE.relief, target);
+    const s = this.level.town.spots[id];
+    this.root.updateWorldMatrix(true, false);
+    return target.set(s.x, s.y, s.z).applyMatrix4(this.root.matrixWorld);
   }
 
-  setLit(spot: number, lit: boolean): void {
-    this.wanted[spot] = lit ? 1 : 0;
-    if (lit) this.flash[spot] = 1;
+  setLit(spot: number): void {
+    this.wanted[spot] = 1;
+    this.flash[spot] = 1;
   }
 
-  /** Puts every light out over the given time, farthest from the lamp first. */
-  goDark(ms: number): void {
-    this.darkenFor = ms;
+  /** Marks the lanterns that some firefly could reach right now. */
+  showReady(state: GameState): void {
+    const { town } = this.level;
+    this.isReady.fill(false);
+    for (const color of new Set(town.spots.map((s) => s.color))) for (const id of openSpots(town, state.lit, color)) this.isReady[id] = true;
+  }
+
+  /** Shows where a jar would send its fireflies. */
+  showHint(spots: number[]): void {
+    this.hint.fill(0);
+    for (const id of spots) this.hint[id] = 1;
   }
 
   setStrongSymbols(on: boolean): void {
     this.strong = on;
-    this.arrange();
+  }
+
+  goDark(ms: number): void {
+    this.darkFor = ms;
   }
 
   /** How much of the village is lit, from 0 to 1. */
   get share(): number {
-    return this.level.reduce((sum, l) => sum + l, 0) / this.level.length;
+    return this.lit.reduce((sum, l) => sum + l, 0) / this.lit.length;
   }
 
   reset(): void {
-    this.wanted.fill(0);
-    this.level.fill(0);
-    this.flash.fill(0);
-    this.darkenFor = 0;
-    this.paintAll();
+    for (const a of [this.lit, this.wanted, this.flash, this.ready, this.hint]) a.fill(0);
+    this.isReady.fill(false);
+    this.darkFor = 0;
+    for (const h of this.houses) h.awake = 0;
   }
 
   update(dtMs: number): void {
     const dt = Math.min(dtMs, 50);
-    if (this.darkenFor > 0) {
-      this.darkenFor -= dt;
-      const farthest = Math.max(...this.town.distance);
-      const keep = (this.darkenFor / 1200) * farthest;
-      this.town.distance.forEach((d, i) => {
-        if (d > keep) this.wanted[i] = 0;
+    this.time += dt;
+    // A new village pops up out of the tray.
+    this.rise = Math.min(1, this.rise + dt / 700);
+    const t = this.rise - 1;
+    this.built.scale.y = Math.max(0.01, 1 + 2.4 * t * t * t + 1.4 * t * t);
+
+    if (this.darkFor > 0) {
+      this.darkFor -= dt;
+      const farthest = Math.max(...this.level.town.distance);
+      this.level.town.distance.forEach((d, i) => {
+        if (d > (this.darkFor / 1200) * farthest) this.wanted[i] = 0;
       });
+      if (this.darkFor <= 0) this.isReady.fill(false);
     }
-    let changed = false;
-    for (let i = 0; i < this.level.length; i++) {
-      const gap = this.wanted[i] - this.level[i];
-      if (gap === 0 && this.flash[i] === 0) continue;
-      this.level[i] = Math.abs(gap) < 0.01 ? this.wanted[i] : this.level[i] + gap * Math.min(1, dt / 110);
-      this.flash[i] = this.flash[i] < 0.02 ? 0 : this.flash[i] * Math.exp(-dt / 200);
-      this.paint(i);
-      changed = true;
+    const { spots } = this.level.town;
+    for (let i = 0; i < spots.length; i++) {
+      this.lit[i] += (this.wanted[i] - this.lit[i]) * Math.min(1, dt / 120);
+      this.flash[i] *= Math.exp(-dt / 230);
+      this.ready[i] += ((this.isReady[i] && this.wanted[i] === 0 ? 1 : 0) - this.ready[i]) * Math.min(1, dt / 160);
+      this.place(i);
     }
-    if (changed) this.refresh();
+    for (const mesh of [this.orbs, this.glows, this.halos, ...this.marks.map((m) => m.mesh)]) mesh.instanceMatrix.needsUpdate = true;
+    for (const mesh of [this.orbs, this.glows, this.halos]) mesh.instanceColor!.needsUpdate = true;
+
+    for (const h of this.houses) {
+      const done = h.spots.length === 0 ? this.share > 0.98 : h.spots.every((s) => this.wanted[s] === 1);
+      h.awake += ((done ? 1 : 0) - h.awake) * Math.min(1, dt / 300);
+      h.look.emissiveIntensity = 0.03 + h.awake * 0.75;
+    }
+    if (this.water) this.water.normalMap?.offset.set(this.time / 14000, this.time / 9000);
   }
 
-  private arrange(): void {
-    const put = (mesh: InstancedMesh, index: number, spot: number, size: number): void => {
-      this.spotPosition(spot, this.position);
-      this.matrix.compose(this.position, this.turn, this.scale.setScalar(size));
-      mesh.setMatrixAt(index, this.matrix);
-      mesh.instanceMatrix.needsUpdate = true;
+  private place(i: number): void {
+    const s = this.level.town.spots[i];
+    const base = this.colors[s.color];
+    const lit = this.lit[i];
+    const ready = this.ready[i];
+    const flash = this.flash[i];
+    const pulse = ready * (0.5 + 0.5 * Math.sin(this.time / 210 + i * 0.4));
+    const grow = 0.74 + ready * 0.3 + lit * 0.2 + pulse * 0.1 + flash * 0.65 + this.hint[i] * 0.42;
+    const y = s.y + (ready * Math.abs(Math.sin(this.time / 420 + i)) + this.hint[i]) * 0.07;
+
+    // Asleep lanterns are gray, ready ones show their color, and lit ones shine.
+    this.matrix.compose(this.position.set(s.x, y, s.z), this.turn, this.size.setScalar(grow));
+    this.orbs.setMatrixAt(i, this.matrix);
+    this.color.copy(this.gray).lerp(base, Math.max(lit, 0.16 + ready * 0.84)).multiplyScalar(0.62 + ready * 0.5 + lit * 1.5 + flash * 1.5);
+    this.orbs.setColorAt(i, this.color);
+
+    const shine = (lit * 1.55 + pulse * 0.75 + this.hint[i] * 1.2 + flash * 2.2) * (1 + 0.05 * Math.sin(this.time / 330 + i * 1.7));
+    this.matrix.compose(this.position.set(s.x + 0.12, y + 0.05, s.z + 0.12), this.faceCamera, this.size.setScalar(0.9 + shine * 0.95));
+    this.glows.setMatrixAt(i, this.matrix);
+    this.color.copy(base).multiplyScalar(lit * 0.62 + pulse * 0.3 + this.hint[i] * 0.7 + flash);
+    this.glows.setColorAt(i, this.color);
+
+    this.matrix.compose(this.position.set(s.x, 0.035, s.z), this.flat, this.size.setScalar(2.9 * (lit + flash * 0.5) + 0.001));
+    this.halos.setMatrixAt(i, this.matrix);
+    this.color.copy(base).lerp(this.colors[1], 0.45).multiplyScalar(lit * 0.42 + flash * 0.3);
+    this.halos.setColorAt(i, this.color);
+
+    const mark = this.marks[s.color];
+    const size = (this.strong ? 0.5 : 0.36) * grow * (1 - lit * 0.4);
+    this.matrix.compose(this.position.set(s.x + 0.23 * grow, y + 0.09 * grow, s.z + 0.23 * grow), this.faceCamera, this.size.setScalar(size));
+    mark.mesh.setMatrixAt(mark.spots.indexOf(i), this.matrix);
+  }
+
+  private buildTray(): void {
+    const { village, number } = this.level;
+    const size = village.half * 2;
+    const N = 96;
+    const land = new PlaneGeometry(size, size, N, N).rotateX(-Math.PI / 2);
+    const position = land.getAttribute('position') as BufferAttribute;
+    const flow = streamPoints(village);
+    const random = rng(number + 40);
+    const bumps = Array.from({ length: 12 }, () => [(random() - 0.5) * size, (random() - 0.5) * size, random() * 0.05]);
+    for (let i = 0; i < position.count; i++) {
+      const x = position.getX(i);
+      const z = position.getZ(i);
+      let y = 0;
+      for (const [bx, bz, h] of bumps) y += h * Math.exp(-((x - bx) ** 2 + (z - bz) ** 2));
+      const near = flow.length ? Math.sqrt(Math.min(...flow.map((p) => (p.x - x) ** 2 + (p.z - z) ** 2))) : 9;
+      const bank = Math.min(1, Math.max(0, (near - 0.62) / 0.42));
+      y = y * bank - 0.42 * (1 - bank * bank * (3 - 2 * bank));
+      const edge = Math.min(village.half - Math.abs(x), village.half - Math.abs(z));
+      if (edge < 0.02) y -= 0.05;
+      position.setY(i, y);
+    }
+    land.computeVertexNormals();
+    const grass = new Mesh(land, new MeshStandardMaterial({ map: toTexture(ground(village, number)), roughness: 0.95 }));
+    grass.receiveShadow = true;
+
+    const soil = new Mesh(new BoxGeometry(size, 0.5, size), new MeshStandardMaterial({ color: village.season === 'winter' ? '#8d8391' : '#6b4527', roughness: 1 }));
+    soil.position.y = -0.5;
+    const frame = new MeshStandardMaterial({ map: WOOD(), roughness: 0.48 });
+    this.built.add(grass);
+    this.root.add(soil);
+    const down = -TRAY_TOP / this.scale;
+    for (const [height, wide, y] of [[0.34, 0.62, down + 0.17], [0.2, 0.42, down + 0.42], [0.14, 0.24, -0.62]] as const) {
+      const step = new Mesh(new RoundedBoxGeometry(size + wide, height, size + wide, 4, 0.07), frame);
+      step.position.y = Math.min(y, -0.5);
+      step.castShadow = step.receiveShadow = true;
+      this.root.add(step);
+    }
+
+    if (flow.length) {
+      const surface = new PlaneGeometry(size - 0.02, size - 0.02).rotateX(-Math.PI / 2);
+      const ripples = toTexture(ripple(), 2.4);
+      ripples.colorSpace = '';
+      this.water = new MeshStandardMaterial({
+        color: village.season === 'winter' ? '#a9d6ee' : '#3f9fb8',
+        roughness: 0.12,
+        metalness: 0.05,
+        normalMap: ripples,
+        normalScale: new Vector2(0.35, 0.35),
+        transparent: true,
+        opacity: 0.8,
+      });
+      const mesh = new Mesh(surface, this.water);
+      mesh.position.y = -0.14;
+      mesh.receiveShadow = true;
+      this.root.add(mesh);
+    } else this.water = null;
+  }
+
+  private buildTown(): void {
+    const { village, town } = this.level;
+    this.houses = [];
+    for (const h of village.houses) {
+      const model = h.kind === 'cottage' || h.kind === 'bakery' ? this.models.cottage_a : this.models.cottage_b;
+      const mesh = copy(model, h.kind === 'tower' ? 2.35 : 1.98, true);
+      // The painted corner of the model turns to the camera. A mirrored copy gives a second look.
+      mesh.rotation.y = h.turn ? 0 : Math.PI / 2;
+      if (h.turn) mesh.scale.x *= -1;
+      mesh.position.set(h.x, -0.02, h.z);
+      const look = mesh.material;
+      look.color.set(ROOFS[h.paint]);
+      look.emissive = new Color('#ffb45e');
+      look.emissiveMap = look.map;
+      const spots = town.spots.filter((s) => s.kind === 'house' && Math.hypot(s.x - h.x, s.z - h.z) < 1.35).map((s) => s.id);
+      this.houses.push({ mesh, look, spots, awake: 0 });
+      this.built.add(mesh);
+    }
+    const leaves = this.models.tree.material.clone();
+    leaves.color.set(TINTS[village.season]);
+    for (const t of village.trees) {
+      const mesh = t.pine ? pine(village.season, t.size) : copy(this.models.tree, 2.25 * t.size);
+      if (!t.pine) (mesh as Mesh).material = leaves;
+      mesh.position.set(t.x, -0.02, t.z);
+      mesh.rotation.y = t.pine ? t.turn : Math.PI / 4 + (t.turn - 2) * 0.12;
+      this.built.add(mesh);
+    }
+    for (const b of village.bridges) {
+      const mesh = copy(this.models.bridge, 1.05);
+      mesh.scale.setScalar((CELL_WIDE / Math.max(this.models.bridge.size[0], this.models.bridge.size[2])) * 1.05);
+      mesh.position.set(b.x, -0.1, b.z);
+      mesh.rotation.y = b.turn ? Math.PI / 2 : 0;
+      this.built.add(mesh);
+    }
+    // Bushes and flowers fill the free ground.
+    const random = rng(this.level.number * 13 + 1);
+    const taken = [...village.houses, ...village.trees, village.start, ...village.stream, ...village.bridges];
+    const petals = ['#ff8fb1', '#ffe07a', '#ffffff', '#c9a2ff'];
+    const flower = new SphereGeometry(0.055, 8, 6);
+    for (let i = 0; i < village.cells * village.cells * 4; i++) {
+      const x = (random() - 0.5) * (village.half * 2 - 0.7);
+      const z = (random() - 0.5) * (village.half * 2 - 0.7);
+      const free = Math.min(...taken.map((p) => Math.hypot(p.x - x, p.z - z)));
+      if (free < 1.25) continue;
+      if (i % 4 === 0) {
+        // A bush is the crown of a tree, with its trunk below the ground.
+        const height = 1 + random() * 0.4;
+        const bush = copy(this.models.tree, height);
+        bush.material = leaves;
+        bush.position.set(x, -height * 0.46, z);
+        bush.rotation.y = Math.PI / 4;
+        this.built.add(bush);
+      } else if (village.season !== 'winter') {
+        const look = new MeshStandardMaterial({ color: petals[Math.floor(random() * 4)], roughness: 0.7 });
+        for (let k = 0; k < 4; k++) {
+          const bloom = new Mesh(flower, look);
+          bloom.position.set(x + (random() - 0.5) * 0.4, 0.07 + random() * 0.05, z + (random() - 0.5) * 0.4);
+          this.built.add(bloom);
+        }
+      }
+    }
+    // The village square: a stone basin around a lamp that never goes out.
+    const stone = new MeshStandardMaterial({ color: '#a59eab', roughness: 0.9 });
+    const basin = new Mesh(new LatheGeometry([[0, 0.02], [0.62, 0.02], [0.66, 0.1], [0.6, 0.3], [0.5, 0.32], [0.46, 0.16], [0, 0.14]].map(([r, y]) => new Vector2(r, y)), 28), stone);
+    basin.castShadow = basin.receiveShadow = true;
+    const lamp = copy(this.models.lamp, 1.55, true);
+    lamp.material.emissive = new Color('#ffc65e');
+    lamp.material.emissiveMap = lamp.material.map;
+    lamp.material.emissiveIntensity = 0.5;
+    lamp.position.y = 0.12;
+    const heart = new Mesh(new SphereGeometry(0.13, 14, 10), new MeshBasicMaterial({ color: '#ffe9ae' }));
+    heart.position.y = 1.3;
+    const shine = new Mesh(new PlaneGeometry(2.6, 2.6), new MeshBasicMaterial({ map: glowTexture(), color: '#ffc065', transparent: true, blending: AdditiveBlending, depthWrite: false }));
+    shine.position.y = 1.3;
+    shine.quaternion.copy(this.faceCamera);
+    const square = new Group();
+    square.add(basin, lamp, heart, shine);
+    square.position.set(village.start.x, 0, village.start.z);
+    this.built.add(square);
+
+    // Posts and hooks hold the lanterns up.
+    const iron = new MeshStandardMaterial({ color: '#33303f', roughness: 0.5, metalness: 0.5 });
+    const posts = town.spots.filter((s) => s.kind === 'post');
+    if (posts.length) {
+      const mesh = new InstancedMesh(new CylinderGeometry(0.035, 0.06, 0.8, 8).translate(0, 0.4, 0), iron, posts.length);
+      posts.forEach((s, i) => mesh.setMatrixAt(i, this.matrix.makeTranslation(s.x, 0, s.z)));
+      mesh.castShadow = true;
+      mesh.frustumCulled = false;
+      this.built.add(mesh);
+    }
+  }
+
+  private buildLanterns(): void {
+    const { spots } = this.level.town;
+    const n = spots.length;
+    [this.lit, this.wanted, this.ready, this.flash, this.hint] = Array.from({ length: 5 }, () => new Float32Array(n));
+    this.isReady = Array.from({ length: n }, () => false);
+    const glass = new MeshStandardMaterial({ roughness: 0.22, metalness: 0, envMapIntensity: 2.2 });
+    // Lanterns glow on their own, by their own color.
+    glass.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += vColor.rgb * 0.5;');
     };
-    this.town.spots.forEach((_, i) => {
-      put(this.beads, i, i, this.strong ? 0.36 : 0.25);
-      put(this.glow, i, i, 0.95);
+    this.orbs = new InstancedMesh(orb(), glass, n);
+    this.orbs.castShadow = true;
+    const light = { map: glowTexture(), transparent: true, blending: AdditiveBlending, depthWrite: false };
+    this.glows = new InstancedMesh(new PlaneGeometry(1, 1), new MeshBasicMaterial(light), n);
+    this.halos = new InstancedMesh(new PlaneGeometry(1, 1), new MeshBasicMaterial(light), n);
+    this.glows.renderOrder = 6;
+    this.halos.renderOrder = 2;
+    this.marks = [0, 1, 2, 3, 4].map((color) => {
+      const own = spots.filter((s) => s.color === color).map((s) => s.id);
+      const mesh = new InstancedMesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({ map: symbolTexture(color), transparent: true, depthWrite: false }), Math.max(1, own.length));
+      mesh.count = own.length;
+      mesh.renderOrder = 7;
+      return { mesh, spots: own };
     });
-    for (const { mesh, spots } of this.symbols) {
-      spots.forEach((id, i) => put(mesh, i, id, this.strong ? 0.27 : 0.14));
-      (mesh.material as MeshBasicMaterial).opacity = this.strong ? 1 : 0.7;
+    for (const mesh of [this.orbs, this.glows, this.halos, ...this.marks.map((m) => m.mesh)]) {
+      mesh.frustumCulled = false;
+      this.root.add(mesh);
     }
   }
 
-  private paint(i: number): void {
-    const base = this.colors[this.town.spots[i].color];
-    const level = this.level[i];
-    this.color.copy(base).multiplyScalar(0.34 + level * 0.8);
-    if (this.flash[i] > 0) this.color.lerp(this.colors[5], this.flash[i] * 0.7);
-    this.beads.setColorAt(i, this.color);
-    this.color.copy(base).multiplyScalar(0.02 + level * 0.3 + this.flash[i] * 0.9);
-    this.glow.setColorAt(i, this.color);
-  }
-
-  private paintAll(): void {
-    this.town.spots.forEach((_, i) => this.paint(i));
-    this.refresh();
-  }
-
-  private refresh(): void {
-    this.beads.instanceColor!.needsUpdate = true;
-    this.glow.instanceColor!.needsUpdate = true;
-    this.material.uniforms.share.value = this.share;
-    const g = this.lightCanvas.getContext('2d')!;
-    g.globalCompositeOperation = 'source-over';
-    g.globalAlpha = 1;
-    g.fillStyle = '#000';
-    g.fillRect(0, 0, this.lightCanvas.width, this.lightCanvas.height);
-    g.globalCompositeOperation = 'lighter';
-    const size = POOL * 2 * MAP_SCALE;
-    const pour = (pool: HTMLCanvasElement, x: number, y: number, strength: number): void => {
-      g.globalAlpha = Math.min(1, strength);
-      g.drawImage(pool, x * MAP_SCALE - size / 2, y * MAP_SCALE - size / 2, size, size);
+  private dispose(): void {
+    const shared = new Set<unknown>(Object.values(this.models).flatMap((m) => [m.geometry, m.material]));
+    const drop = (group: Group): void => {
+      for (const child of [...group.children]) {
+        if (child === this.built) continue;
+        child.traverse((o) => {
+          if (!(o instanceof Mesh)) return;
+          if (!shared.has(o.geometry)) o.geometry.dispose();
+          for (const m of [o.material].flat() as MeshStandardMaterial[]) {
+            if (shared.has(m)) continue;
+            const sharedMap = [...shared].some((s) => s instanceof MeshStandardMaterial && s.map === m.map) || m.map === WOOD();
+            if (!sharedMap) m.map?.dispose();
+            if (m === this.water) m.normalMap?.dispose();
+            m.dispose();
+          }
+          if (o instanceof InstancedMesh) o.dispose();
+        });
+        group.remove(child);
+      }
     };
-    pour(this.pools[5], LAMP.x, LAMP.y, 0.8);
-    this.town.spots.forEach((s, i) => {
-      if (this.level[i] > 0.01) pour(this.pools[s.color], s.x, s.y, this.level[i] * 0.3 + this.flash[i] * 0.25);
-    });
-    this.lightMap.needsUpdate = true;
+    drop(this.built);
+    drop(this.root);
   }
 }
 
-/** A soft round pool of light, mostly warm with a hint of its color. */
-function lightPool(hex: string): HTMLCanvasElement {
-  const pool = document.createElement('canvas');
-  pool.width = pool.height = 64;
-  const g = pool.getContext('2d')!;
-  const c = new Color(hex).lerp(new Color('#ffd9a0'), 0.62);
-  const rgb = [c.r, c.g, c.b].map((v) => Math.round(255 * v ** 0.4545)).join(',');
-  const fade = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  fade.addColorStop(0, `rgba(${rgb},1)`);
-  fade.addColorStop(0.4, `rgba(${rgb},0.5)`);
-  fade.addColorStop(1, `rgba(${rgb},0)`);
-  g.fillStyle = fade;
-  g.fillRect(0, 0, 64, 64);
-  return pool;
+const CELL_WIDE = 2.4;
+
+/** A glass lantern with a little metal cap, as one shape. */
+function orb(): SphereGeometry {
+  const g = new SphereGeometry(ORB, 20, 16);
+  const position = g.getAttribute('position') as BufferAttribute;
+  for (let i = 0; i < position.count; i++) {
+    const y = position.getY(i) / ORB;
+    const pinch = y > 0.8 ? 0.78 : y < -0.86 ? 0.85 : 1;
+    position.setXYZ(i, position.getX(i) * pinch, position.getY(i) * 0.96 + (y > 0.97 ? 0.05 : 0), position.getZ(i) * pinch);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+function pine(season: Season, size: number): Group {
+  const tree = new Group();
+  const bark = new Mesh(new CylinderGeometry(0.1, 0.14, 0.5, 10), new MeshStandardMaterial({ color: '#6b4630', roughness: 1 }));
+  bark.position.y = 0.25;
+  const needles = new MeshStandardMaterial({ color: season === 'winter' ? '#7fa7a0' : '#3f7d4d', roughness: 0.95 });
+  const snow = new MeshStandardMaterial({ color: '#f4faff', roughness: 0.9 });
+  tree.add(bark);
+  [0.72, 0.58, 0.42].forEach((r, i) => {
+    const g = new ConeGeometry(r, 0.85, 18, 4);
+    const position = g.getAttribute('position') as BufferAttribute;
+    for (let k = 0; k < position.count; k++) {
+      // Drooping scallops, like the leaves of the other trees.
+      const angle = Math.atan2(position.getZ(k), position.getX(k));
+      const low = 0.5 - position.getY(k) / 0.85;
+      position.setY(k, position.getY(k) - Math.abs(Math.sin(angle * 4.5 + i)) * 0.12 * low);
+    }
+    g.computeVertexNormals();
+    const layer = new Mesh(g, needles);
+    layer.position.y = 0.8 + i * 0.48;
+    tree.add(layer);
+    if (season === 'winter') {
+      const cap = new Mesh(new ConeGeometry(r * 0.62, 0.5, 18), snow);
+      cap.position.y = 1.02 + i * 0.48;
+      tree.add(cap);
+    }
+  });
+  tree.traverse((o) => {
+    o.castShadow = o.receiveShadow = true;
+  });
+  tree.scale.setScalar(size * 1.05);
+  return tree;
+}
+
+/** A normal map of soft ripples. */
+function ripple(): CanvasRenderingContext2D {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  const image = g.createImageData(128, 128);
+  const wave = (x: number, y: number): number =>
+    Math.sin(((x * 3 + y) / 128) * Math.PI * 2) + Math.sin(((x - y * 4) / 128) * Math.PI * 2) * 0.7 + Math.sin(((x * 5 + y * 6) / 128) * Math.PI * 2) * 0.4;
+  for (let y = 0; y < 128; y++) {
+    for (let x = 0; x < 128; x++) {
+      const i = (y * 128 + x) * 4;
+      image.data[i] = 128 + (wave(x - 1, y) - wave(x + 1, y)) * 190;
+      image.data[i + 1] = 128 + (wave(x, y - 1) - wave(x, y + 1)) * 190;
+      image.data[i + 2] = 255;
+      image.data[i + 3] = 255;
+    }
+  }
+  g.putImageData(image, 0, 0);
+  return g;
 }

@@ -1,74 +1,130 @@
-/** Where everything stands on the tray. Units are shared with the 3D models: x right, y up, z toward the front corner's left side. */
+import { rng, shuffle } from './random.ts';
 
-/** Half the width of the grass. */
-export const TRAY = 6;
+/** The size of one square of the tray. Each holds a house, a tree, water, or open ground. */
+export const CELL = 2.4;
+
+export type HouseKind = 'cottage' | 'cottage2' | 'bakery' | 'tower';
+export type Season = 'spring' | 'summer' | 'autumn' | 'winter';
+export type LanternKind = 'post' | 'house' | 'tree' | 'water';
 
 export interface Place {
   x: number;
   z: number;
-  /** Turn around the up axis, in radians. 0 faces +z. */
+  /** Turn around the up axis, in quarter turns. */
   turn: number;
 }
-
-export type HouseKind = 'cottage' | 'cottage2' | 'bakery';
-export interface HousePlace extends Place {
-  kind: HouseKind;
-}
-
-const EAST = Math.PI / 2;
-
-/** The stream runs along z, with a bridge in the middle. Houses face the street on their side. */
-export const HOUSES: HousePlace[] = [
-  { kind: 'cottage', x: -4.3, z: -4, turn: EAST },
-  { kind: 'cottage2', x: -4.3, z: -0.1, turn: EAST },
-  { kind: 'bakery', x: -4.2, z: 3.9, turn: EAST },
-  { kind: 'cottage2', x: 4.2, z: -4.1, turn: 0 },
-  { kind: 'cottage', x: 4.3, z: -0.4, turn: 0 },
-  { kind: 'cottage2', x: 4.2, z: 3.6, turn: 0 },
-];
-export const TREES: (Place & { size: number })[] = [
-  { x: -5.4, z: -5.4, turn: 0, size: 1 }, { x: -1.9, z: -5.2, turn: 1, size: 0.85 }, { x: 1.9, z: -5.3, turn: 2, size: 1 },
-  { x: 5.4, z: -2.2, turn: 3, size: 0.8 }, { x: -5.4, z: -2.1, turn: 4, size: 0.8 }, { x: -5.4, z: 1.9, turn: 5, size: 0.9 },
-  { x: 5.4, z: 1.7, turn: 0.5, size: 0.9 }, { x: 1.9, z: 5.2, turn: 1.5, size: 0.75 },
-];
-export const BRIDGE: Place = { x: 0, z: 0, turn: 0 };
-/** The first lamp, always lit. The light starts here. */
-export const START = { x: 0, y: 1.5, z: 0 };
-
-export type LanternKind = 'post' | 'house' | 'tree' | 'water';
 export interface Lantern {
   kind: LanternKind;
   x: number;
   y: number;
   z: number;
 }
-
-function build(): Lantern[] {
-  const all: Lantern[] = [];
-  const add = (kind: LanternKind, x: number, y: number, z: number): void => {
-    const near = all.some((a) => Math.hypot(a.x - x, a.y - y, a.z - z) < 0.72);
-    if (!near && Math.hypot(x - START.x, z - START.z) > 0.7) all.push({ kind, x, y, z });
-  };
-  // Lamp posts along both streets and at the corners of the bridge.
-  for (const side of [-1, 1]) {
-    for (const end of [-1, 1]) add('post', side * 1.45, 1.15, end * 0.75);
-    for (let i = 0; i < 9; i++) if (i !== 4) add('post', side * 2.35, 1.15, -4.8 + i * 1.2);
-  }
-  // Each house has lanterns along the two walls that face the camera, and one on its roof.
-  for (const h of HOUSES) {
-    for (const along of [-0.85, 0, 0.85]) {
-      add('house', h.x + 1.35, 0.95, h.z + along);
-      add('house', h.x + along, 0.95, h.z + 1.4);
-    }
-    add('house', h.x, 2.75, h.z);
-  }
-  for (const t of TREES) {
-    add('tree', t.x + 0.55 * t.size, 1.55 * t.size, t.z + 0.55 * t.size);
-    add('tree', t.x, 2.45 * t.size, t.z);
-  }
-  // Lily lanterns float on the stream.
-  for (const z of [-4.6, -3.2, -1.9, 1.9, 3.2, 4.6]) add('water', Math.sin(z) * 0.3, 0.15, z);
-  return all;
+export interface Village {
+  /** Squares along each side. */
+  cells: number;
+  /** Half the width of the ground. */
+  half: number;
+  season: Season;
+  /** Water squares in order, from one edge to the other. Empty when the village is dry. */
+  stream: { x: number; z: number }[];
+  bridges: Place[];
+  houses: (Place & { kind: HouseKind; paint: number })[];
+  trees: (Place & { size: number; pine: boolean })[];
+  /** The fountain lamp in the village square. It is always lit, and the light starts here. */
+  start: { x: number; y: number; z: number };
+  lanterns: Lantern[];
 }
 
-export const LANTERNS: Lantern[] = build();
+const SEASONS: Season[] = ['spring', 'summer', 'autumn', 'winter'];
+const CLOSEST = 0.72;
+
+/** Builds a village. The same seed always gives the same one. */
+export function makeVillage(seed: number, cells: number, houseCount: number, season: Season = SEASONS[seed % 4]): Village {
+  const random = rng(seed * 7919 + 17);
+  const pick = (n: number): number => Math.floor(random() * n);
+  const half = (cells * CELL) / 2;
+  const center = (i: number): number => (i + 0.5) * CELL - half;
+  const key = (c: number, r: number): string => `${c},${r}`;
+  const used = new Set<string>();
+
+  // The village square sits near the middle.
+  const middle = Math.floor(cells / 2);
+  const square = { c: Math.min(cells - 1, middle - (cells % 2 === 0 ? pick(2) : 0)), r: Math.min(cells - 1, middle - (cells % 2 === 0 ? pick(2) : 0)) };
+  used.add(key(square.c, square.r));
+
+  // A stream wanders from one side to the other, around the square.
+  const water: { c: number; r: number }[] = [];
+  const across = random() < 0.5;
+  if (cells >= 4) {
+    let lane = pick(cells);
+    if (lane === (across ? square.r : square.c)) lane = (lane + 1) % cells;
+    for (let step = 0; step < cells; step++) {
+      water.push(across ? { c: step, r: lane } : { c: lane, r: step });
+      const next = lane + pick(3) - 1;
+      const blocked = next === (across ? square.r : square.c);
+      if (step < cells - 1 && next !== lane && next >= 0 && next < cells && !blocked) {
+        water.push(across ? { c: step, r: next } : { c: next, r: step });
+        lane = next;
+      }
+    }
+    for (const w of water) used.add(key(w.c, w.r));
+  }
+  // One bridge, on a straight part of the stream if there is one.
+  const straight = water.filter((w, i) => {
+    const a = water[i - 1];
+    const b = water[i + 1];
+    return a && b && (a.c === b.c || a.r === b.r);
+  });
+  const bridgeAt = straight[pick(Math.max(1, straight.length))];
+  const bridges: Place[] = bridgeAt ? [{ x: center(bridgeAt.c), z: center(bridgeAt.r), turn: across ? 1 : 0 }] : [];
+
+  const free = shuffle(
+    Array.from({ length: cells * cells }, (_, i) => ({ c: i % cells, r: Math.floor(i / cells) })).filter((p) => !used.has(key(p.c, p.r))),
+    random,
+  );
+  // Tall buildings stand toward the back, so they never hide the ones in front.
+  const kinds: HouseKind[] = ['cottage', 'cottage2', 'bakery', 'cottage', 'cottage2', 'tower'];
+  const houses = free.slice(0, houseCount).map((p, i) => {
+    const wanted = kinds[(i + pick(kinds.length)) % kinds.length];
+    const kind: HouseKind = wanted === 'tower' && p.c + p.r > cells - 2 ? 'cottage' : wanted;
+    return { kind, x: center(p.c) + (random() - 0.5) * 0.24, z: center(p.r) + (random() - 0.5) * 0.24, turn: pick(2), paint: pick(4) };
+  });
+  const trees = free.slice(houseCount).flatMap((p) => {
+    if (random() < 0.25) return [];
+    return [{ x: center(p.c) + (random() - 0.5) * 0.5, z: center(p.r) + (random() - 0.5) * 0.5, turn: random() * 4, size: 0.8 + random() * 0.3, pine: random() < 0.4 }];
+  });
+
+  const start = { x: center(square.c), y: 1.3, z: center(square.r) };
+  const lanterns: Lantern[] = [];
+  const add = (kind: LanternKind, x: number, y: number, z: number): void => {
+    if (Math.abs(x) > half - 0.1 || Math.abs(z) > half - 0.1) return;
+    if (Math.hypot(x - start.x, z - start.z) < 0.6) return;
+    if (lanterns.some((l) => Math.hypot(l.x - x, l.y - y, l.z - z) < CLOSEST)) return;
+    lanterns.push({ kind, x, y, z });
+  };
+  for (const w of water) {
+    if (bridgeAt === w) continue;
+    add('water', center(w.c) - 0.45, 0.14, center(w.r) + 0.4);
+    add('water', center(w.c) + 0.5, 0.14, center(w.r) - 0.45);
+  }
+  for (const h of houses) {
+    // Only the two walls that face the camera carry lanterns.
+    for (const along of [-0.62, 0.62]) {
+      add('house', h.x + along, 0.85, h.z + 1.02);
+      add('house', h.x + 1.02, 0.85, h.z + along);
+    }
+    if (h.kind !== 'tower') add('house', h.x, 2.35, h.z);
+  }
+  for (const t of trees) {
+    add('tree', t.x + 0.5 * t.size, 1.25 * t.size, t.z + 0.5 * t.size);
+    add('tree', t.x, 2.1 * t.size, t.z);
+  }
+  // Lamp posts stand where four dry squares meet, and around the village square.
+  for (let c = 0; c <= cells; c++) {
+    for (let r = 0; r <= cells; r++) {
+      const wet = water.some((w) => (w.c === c || w.c === c - 1) && (w.r === r || w.r === r - 1));
+      if (!wet) add('post', Math.max(-half + 0.3, Math.min(half - 0.3, c * CELL - half)), 1, Math.max(-half + 0.3, Math.min(half - 0.3, r * CELL - half)));
+    }
+  }
+  return { cells, half, season, stream: water.map((w) => ({ x: center(w.c), z: center(w.r) })), bridges, houses, trees, start, lanterns };
+}

@@ -1,13 +1,9 @@
-import type { Difficulty } from './game/jars.ts';
 import type { Paws, Settings } from './settings.ts';
 
-export const LEVELS: Difficulty[] = ['easy', 'medium', 'hard'];
-export const LABEL: Record<Difficulty, string> = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
-
 const HINT: Record<Exclude<Paws, 0>, string> = {
-  1: "Next paw: keep Marley's tail free.",
-  2: 'Next paw: never have more than three groups waiting.',
-  3: 'Perfect glow!',
+  1: "Want another paw? Keep Marley's tail free.",
+  2: 'Want another paw? Keep three branches or fewer in use.',
+  3: 'Perfect! Every paw earned.',
 };
 
 const find = <T extends HTMLElement>(id: string): T => {
@@ -16,14 +12,8 @@ const find = <T extends HTMLElement>(id: string): T => {
   return element as T;
 };
 
-function pawRow(earned: number, label: string): string {
-  return [1, 2, 3].map((n) => `<img src="art/paw.webp" alt="${n === 1 ? label : ''}" class="${n > earned ? 'lost' : ''}">`).join('');
-}
-
-/** A level opens once the one before it has been finished. */
-export function isOpen(level: Difficulty, best: Settings['best']): boolean {
-  const i = LEVELS.indexOf(level);
-  return i === 0 || best[LEVELS[i - 1]] > 0;
+function pawRow(earned: number): string {
+  return [1, 2, 3].map((n) => `<img src="art/paw.webp" alt="" class="${n > earned ? 'lost' : ''}">`).join('');
 }
 
 /** Runs the action only once a screen has been up for a moment, so leftover taps do nothing. */
@@ -34,19 +24,24 @@ export function afterPause(ms: number, action: () => void, now: () => number = (
   };
 }
 
+/** The levels offered in the menu: the newest first, with a way back to every one that was finished. */
+export function menuLevels(open: number): number[] {
+  return Array.from({ length: Math.min(open, 200) }, (_, i) => open - i);
+}
+
 interface Actions {
-  play(level: Difficulty): void;
+  play(level: number): void;
   change(settings: Partial<Settings>): void;
 }
 
-/** Everything drawn with regular page elements: title, counters, banners, and panels. */
+/** Everything drawn with page elements: the level bar, tips, banners, and panels. */
 export class Ui {
   private actions: Actions;
   private chainTimer = 0;
+  private tipTimer = 0;
 
   constructor(actions: Actions) {
     this.actions = actions;
-    find('town').onclick = () => this.openMenu(true);
     find('gear').onclick = () => this.openMenu(true);
     find('close').onclick = () => this.openMenu(false);
     find<HTMLInputElement>('sound').onchange = (e) => actions.change({ muted: !(e.target as HTMLInputElement).checked });
@@ -58,26 +53,42 @@ export class Ui {
     return !find('menu').hidden;
   }
 
-  ready(): void {
-    find('loading').hidden = true;
+  loading(share: number): void {
+    find('load').firstElementChild!.setAttribute('style', `width:${Math.round(share * 100)}%`);
   }
 
-  settings(settings: Settings, level: Difficulty): void {
+  /** Shows the title over the village until the player starts. */
+  welcome(level: number, start: () => void): void {
+    find('load').hidden = true;
+    find('loading').hidden = true;
+    find('splash').classList.add('ready');
+    const play = find('play');
+    play.hidden = false;
+    play.textContent = level === 1 ? 'Play' : `Play Level ${level}`;
+    play.onclick = () => {
+      find('splash').hidden = true;
+      find('top').hidden = false;
+      start();
+    };
+  }
+
+  settings(settings: Settings, level: number, season: string): void {
+    document.body.classList.toggle('calm', settings.reducedMotion);
     find<HTMLInputElement>('sound').checked = !settings.muted;
     find<HTMLInputElement>('calm').checked = settings.reducedMotion;
     find<HTMLInputElement>('symbols').checked = settings.strongSymbols;
-    find('town-name').textContent = `Firefly Hollow – ${LABEL[level]}`;
+    find('level-name').textContent = `Level ${level}`;
+    find('season').textContent = season;
     find('levels').replaceChildren(
-      ...LEVELS.map((name) => {
+      ...menuLevels(settings.level).map((n) => {
         const button = document.createElement('button');
-        const open = isOpen(name, settings.best);
         button.type = 'button';
-        button.disabled = !open;
-        button.setAttribute('aria-current', String(name === level));
-        button.innerHTML = `<span>${LABEL[name]}</span><span>${open ? pawRow(settings.best[name], `${settings.best[name]} of 3 paws`) : '🔒'}</span>`;
+        button.setAttribute('aria-current', String(n === level));
+        button.setAttribute('aria-label', `Level ${n}, ${settings.paws[n] ?? 0} of 3 paws`);
+        button.innerHTML = `${n}<small>${settings.paws[n] ? pawRow(settings.paws[n]) : ''}</small>`;
         button.onclick = () => {
           this.openMenu(false);
-          this.actions.play(name);
+          this.actions.play(n);
         };
         return button;
       }),
@@ -86,15 +97,19 @@ export class Ui {
 
   openMenu(open: boolean): void {
     find('menu').hidden = !open;
-    find('shade').hidden = !open && find('win').hidden && find('lose').hidden;
+    const shade = find('shade');
+    shade.classList.toggle('deep', open);
+    shade.hidden = !open && find('win').hidden && find('lose').hidden;
   }
 
   progress(lit: number, total: number, paws: number): void {
-    find('count').textContent = `Lights: ${lit} / ${total}`;
+    find('count').textContent = `${lit} / ${total} lanterns`;
+    find('bar').firstElementChild!.setAttribute('style', `width:${(100 * lit) / total}%`);
     const row = find('paws');
     if (row.dataset.paws === String(paws)) return;
     row.dataset.paws = String(paws);
-    row.innerHTML = pawRow(paws, `${paws} of 3 paws still possible`);
+    row.setAttribute('aria-label', `${paws} of 3 paws still possible`);
+    row.innerHTML = pawRow(paws);
   }
 
   chain(size: number): void {
@@ -107,41 +122,52 @@ export class Ui {
     this.chainTimer = window.setTimeout(() => banner.classList.remove('show'), 1100);
   }
 
-  warn(on: boolean): void {
-    find('warning').classList.toggle('show', on);
+  /** Shows a short message. It stays until replaced when `ms` is 0. */
+  tip(text: string, ms = 0, alarm = false): void {
+    const box = find('tip');
+    box.textContent = text;
+    box.classList.toggle('alarm', alarm);
+    box.classList.toggle('show', text !== '');
+    window.clearTimeout(this.tipTimer);
+    if (ms > 0) this.tipTimer = window.setTimeout(() => box.classList.remove('show'), ms);
   }
 
-  win(paws: Exclude<Paws, 0>, level: Difficulty, opened: Difficulty | null): void {
-    this.warn(false);
-    find('win-paws').innerHTML = pawRow(paws, `${paws} of 3 paws`);
-    find('win-title').textContent = `${paws} ${paws === 1 ? 'Paw' : 'Paws'} Earned!`;
-    find('win-hint').textContent = opened ? `${LABEL[opened]} unlocked! ${paws === 3 ? HINT[3] : ''}` : HINT[paws];
-    const following = LEVELS[LEVELS.indexOf(level) + 1];
-    const next = find('next');
-    next.hidden = !following;
-    next.querySelector('span')!.textContent = 'Next Level';
-    next.onclick = () => this.actions.play(following);
+  /** Points a hand at a place on the screen, or hides it. */
+  hand(at: { x: number; y: number } | null): void {
+    const hand = find('hand');
+    hand.hidden = at === null;
+    if (at) hand.style.transform = `translate(${at.x}px, ${at.y}px)`;
+  }
+
+  win(paws: Exclude<Paws, 0>, level: number): void {
+    this.tip('');
+    find('win-paws').innerHTML = pawRow(paws);
+    find('win-paws').setAttribute('aria-label', `${paws} of 3 paws`);
+    find('win-hint').textContent = HINT[paws];
+    find('next').onclick = () => this.actions.play(level + 1);
     find('replay').onclick = () => this.actions.play(level);
     find('top').hidden = true;
     find('win').hidden = false;
     find('shade').hidden = false;
   }
 
-  lose(level: Difficulty): void {
-    this.warn(false);
+  lose(level: number, left: number): void {
+    this.tip('');
     const again = (): void => this.actions.play(level);
-    find('top').hidden = true;
+    find('lose-hint').textContent = left <= 6 ? `So close! Only ${left} ${left === 1 ? 'lantern' : 'lanterns'} to go.` : 'Look for jars that glow. They have somewhere to go.';
     find('retry').onclick = again;
     find('shade').onclick = afterPause(700, again);
+    find('top').hidden = true;
     find('lose').hidden = false;
     find('shade').hidden = false;
   }
 
   clear(): void {
-    this.warn(false);
+    this.tip('');
+    this.hand(null);
     find('chain').classList.remove('show');
     for (const id of ['win', 'lose', 'shade', 'menu']) find(id).hidden = true;
     find('shade').onclick = null;
-    find('top').hidden = false;
+    if (find('splash').hidden) find('top').hidden = false;
   }
 }

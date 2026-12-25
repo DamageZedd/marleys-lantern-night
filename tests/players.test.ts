@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { newGame, paws } from '../src/game/rules.ts';
-import { carefulPick, randomPick, rng, solve, winRate } from '../src/game/players.ts';
+import { carefulPick, randomPick, solve, winRate } from '../src/game/players.ts';
+import { rng } from '../src/game/random.ts';
 import { B, line, play, R, sevenBlue } from './helpers.ts';
 
 test('the random source repeats for the same seed', () => {

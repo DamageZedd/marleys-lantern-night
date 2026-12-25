@@ -1,103 +1,104 @@
 import {
   AdditiveBlending,
-  BufferAttribute,
   Color,
+  CylinderGeometry,
   Group,
+  LatheGeometry,
   Mesh,
   MeshBasicMaterial,
-
+  MeshPhysicalMaterial,
+  MeshStandardMaterial,
   PlaneGeometry,
+  RingGeometry,
   Scene,
   Sprite,
   SpriteMaterial,
-  Texture,
+  Vector2,
   Vector3,
 } from 'three';
 import type { Jar } from '../game/types.ts';
-import type { Art } from './layers.ts';
-import { at } from './stage.ts';
-import { bubbleTexture, countTexture, glowTexture, HEX } from './symbols.ts';
+import { copy } from './models.ts';
+import type { Models } from './models.ts';
+import { canvas, toTexture } from './paint.ts';
+import { countTexture, glowTexture, HEX } from './symbols.ts';
 
-export const JAR_X = [285, 724, 1163];
-/** The bottom of the jars. */
-export const JAR_Y = 2835;
-export const JAR_WIDTH = 270;
-
-const Z = 7;
-const NEAR = (60 - Z) / 60;
-const W = (JAR_WIDTH / 100) * NEAR;
-const H = W * (540 / 300);
+export const JAR_X = [-3.15, 0, 3.15];
+export const JAR_Z = 9.1;
+const HEIGHT = 2.35;
 const TIP_MS = 350;
-const GONE_MS = 720;
-const ARRIVE_MS = 280;
-const BUBBLE = { dx: 188, dy: -330 };
+const GONE_MS = 760;
+const ARRIVE_MS = 330;
+const NEXT = { dx: 1.32, y: 0.5, dz: 0.9, scale: 0.36 };
+const PROFILE = [[0, 0], [0.72, 0], [0.86, 0.06], [0.92, 0.2], [0.92, 1.35], [0.86, 1.55], [0.66, 1.72], [0.6, 1.8], [0.6, 1.92], [0.7, 1.95], [0.7, 2.04], [0.62, 2.07], [0.55, 2.05]];
 
 interface JarModel {
   root: Group;
-  bugs: Sprite[];
+  bugs: Mesh[];
   tag: Sprite;
+  ring: Mesh<RingGeometry, MeshBasicMaterial>;
   own: { dispose(): void }[];
 }
 
-/** The three jars on the table. Each one tips the moment it is tapped. */
+/** Three glass jars on the table. The next jar in each column stands behind, smaller. */
 export class JarsView {
-  /** Invisible boxes to tap, one per column. */
   readonly hitBoxes: Mesh[];
   private scene: Scene;
-  private jar: Art;
-  private bugMaps: Texture[];
+  private models: Models;
   private columns: Jar[][] = [[], [], []];
   private front: (JarModel | null)[] = [null, null, null];
+  private next: (JarModel | null)[] = [null, null, null];
   private tipping: { model: JarModel; age: number }[] = [];
   private arriving = [1, 1, 1];
-  private bubbles: { root: Group; bug: Sprite; tag: Sprite; y: number }[];
-  private glass: PlaneGeometry;
-  private glow = glowTexture();
+  private useful = [false, false, false];
+  private held: number | null = null;
   private time = 0;
+  private glass = new LatheGeometry(PROFILE.map(([r, y]) => new Vector2(r, y)), 36);
+  private corkShape = new CylinderGeometry(0.58, 0.5, 0.46, 24);
+  private corkLook: MeshStandardMaterial;
+  private glow = glowTexture();
 
-  constructor(scene: Scene, jar: Art, bugMaps: Texture[]) {
+  constructor(scene: Scene, models: Models) {
     this.scene = scene;
-    this.jar = jar;
-    this.bugMaps = bugMaps;
-    this.glass = roundFront();
-    const bubble = bubbleTexture();
+    this.models = models;
+    this.corkLook = new MeshStandardMaterial({ map: toTexture(cork()), roughness: 0.95 });
     this.hitBoxes = JAR_X.map((x) => {
-      const box = new Mesh(new PlaneGeometry(4.2 * NEAR, 5.6 * NEAR), new MeshBasicMaterial());
-      at(x, JAR_Y - 225, Z + 1, box.position);
+      const box = new Mesh(new CylinderGeometry(1.55, 1.55, 3.4, 10), new MeshBasicMaterial());
+      box.position.set(x, 1.3, JAR_Z);
       box.visible = false;
       scene.add(box);
       return box;
-    });
-    this.bubbles = JAR_X.map((x) => {
-      const root = new Group();
-      at(x + BUBBLE.dx, JAR_Y + BUBBLE.dy, Z, root.position);
-      const skin = flat(bubble, 1.12 * NEAR, 1.12 * NEAR, 44);
-      const bug = flat(bugMaps[0], 0.66 * NEAR, 0.63 * NEAR, 43);
-      bug.position.y = 0.12;
-      const tag = flat(null, 0.8 * NEAR, 0.4 * NEAR, 45);
-      tag.position.y = 0.66;
-      root.add(skin, bug, tag);
-      scene.add(root);
-      return { root, bug, tag, y: root.position.y };
     });
   }
 
   /** Where fireflies leave a tipped jar. */
   mouth(column: number, target: Vector3): Vector3 {
-    return at(JAR_X[column] + 120, JAR_Y - 210, Z + 1, target);
+    return target.set(JAR_X[column] + 1.5, 0.9, JAR_Z - 0.2);
+  }
+
+  /** The top of a jar, for the pointing hand. */
+  top(column: number, target: Vector3): Vector3 {
+    return target.set(JAR_X[column], 1.5, JAR_Z);
+  }
+
+  /** Jars with somewhere to go bounce and glow. The others rest. */
+  setUseful(useful: boolean[]): void {
+    this.useful = useful;
+  }
+
+  setHeld(column: number | null): void {
+    this.held = column;
   }
 
   setColumns(columns: Jar[][]): void {
     for (const { model } of this.tipping) this.discard(model);
     this.tipping = [];
     this.columns = columns.map((c) => [...c]);
-    this.columns.forEach((_, i) => {
-      const old = this.front[i];
-      if (old) this.discard(old);
+    for (let i = 0; i < 3; i++) {
+      for (const model of [this.front[i], this.next[i]]) if (model) this.discard(model);
       this.front[i] = this.make(this.columns[i][0]);
-      this.arriving[i] = 0;
-      this.showNext(i);
-    });
+      this.next[i] = this.make(this.columns[i][1]);
+      this.arriving[i] = -i * 0.25;
+    }
     this.update(0);
   }
 
@@ -106,37 +107,51 @@ export class JarsView {
     if (!model) return;
     this.tipping.push({ model, age: 0 });
     this.columns[column].shift();
-    this.front[column] = this.make(this.columns[column][0]);
+    this.front[column] = this.next[column];
+    this.next[column] = this.make(this.columns[column][1]);
     this.arriving[column] = 0;
-    this.showNext(column);
-    this.update(0);
   }
 
   update(dtMs: number): void {
     this.time += dtMs;
-    this.front.forEach((model, i) => {
-      if (!model) return;
+    for (let i = 0; i < 3; i++) {
       this.arriving[i] = Math.min(1, this.arriving[i] + dtMs / ARRIVE_MS);
-      const t = this.arriving[i];
-      const back = 1 + 2.2 * (t - 1) ** 3 + 1.2 * (t - 1) ** 2;
-      at(JAR_X[i], JAR_Y - (1 - t) * 60, Z, model.root.position);
-      model.root.scale.setScalar(Math.max(0.01, 0.35 + 0.65 * back));
-      this.buzz(model, i);
-      const bubble = this.bubbles[i];
-      bubble.root.position.y = bubble.y + Math.sin(this.time / 700 + i) * 0.05;
-    });
+      const t = Math.max(0, this.arriving[i]);
+      const s = t - 1;
+      const ease = 1 + 2.2 * s * s * s + 1.2 * s * s;
+      const front = this.front[i];
+      if (front) {
+        const live = this.useful[i] ? 1 : 0;
+        const hop = live * Math.max(0, Math.sin(this.time / 260 - i * 0.7)) ** 3 * 0.16;
+        const press = this.held === i ? 0.93 : 1;
+        front.root.position.set(JAR_X[i] + (1 - ease) * NEXT.dx, hop + (1 - ease) * NEXT.y, JAR_Z + (1 - ease) * NEXT.dz);
+        front.root.scale.set((NEXT.scale + (1 - NEXT.scale) * ease) * (2 - press), (NEXT.scale + (1 - NEXT.scale) * ease) * press, (NEXT.scale + (1 - NEXT.scale) * ease) * (2 - press));
+        front.ring.visible = t === 1;
+        front.ring.material.opacity = live * (0.45 + 0.4 * Math.sin(this.time / 260 - i * 0.7));
+        this.buzz(front, i);
+      }
+      const next = this.next[i];
+      if (next) {
+        next.root.position.set(JAR_X[i] + NEXT.dx, 0.02, JAR_Z + NEXT.dz);
+        next.root.scale.setScalar(NEXT.scale * Math.max(0.01, t));
+        next.ring.visible = false;
+        this.buzz(next, i + 3);
+      }
+    }
     for (const tip of this.tipping) {
       tip.age += dtMs;
-      const fall = Math.min(1, tip.age / TIP_MS) ** 2;
-      const fade = Math.max(0, (tip.age - TIP_MS) / (GONE_MS - TIP_MS));
-      const { root, tag, bugs } = tip.model;
-      root.rotation.z = -fall * 1.45;
-      root.scale.setScalar(Math.max(0.01, 1 - fade * 0.35));
-      tag.visible = false;
-      bugs.forEach((b) => (b.visible = fall < 0.85));
-      root.traverse((o) => {
-        if (o instanceof Mesh) (o.material as MeshBasicMaterial).opacity = 1 - fade;
-      });
+      const fall = Math.min(1, Math.max(0, tip.age - 120) / (TIP_MS - 120)) ** 2;
+      const fade = Math.max(0, (tip.age - TIP_MS - 120) / (GONE_MS - TIP_MS - 120));
+      const { root, tag, bugs, ring } = tip.model;
+      ring.visible = tag.visible = false;
+      root.rotation.z = -fall * 1.5;
+      root.position.x += (dtMs / 1000) * fall * 1.4;
+      root.position.y = fall * 0.8 + Math.sin(fall * Math.PI) * 0.35;
+      root.scale.setScalar(Math.max(0.01, 1 - fade));
+      const lid = root.children[0];
+      lid.position.set(-fall * 0.5, 2.12 + fall * 1.5, 0);
+      lid.rotation.z = fall * 2.5;
+      bugs.forEach((b) => (b.visible = fall < 0.8));
     }
     this.tipping = this.tipping.filter((tip) => {
       if (tip.age < GONE_MS) return true;
@@ -145,24 +160,11 @@ export class JarsView {
     });
   }
 
-  private showNext(column: number): void {
-    const next = this.columns[column][1];
-    const { root, bug, tag } = this.bubbles[column];
-    root.visible = next !== undefined;
-    if (!next) return;
-    bug.material.map = this.bugMaps[next.color];
-    bug.material.needsUpdate = true;
-    tag.material.map?.dispose();
-    tag.material.map = countTexture(next.color, next.count);
-    tag.material.needsUpdate = true;
-  }
-
   private buzz(model: JarModel, seed: number): void {
     model.bugs.forEach((bug, i) => {
-      const a = this.time / 900 + i * 2.4 + seed * 1.7;
-      bug.position.set(Math.sin(a) * W * 0.25, H * (0.35 + 0.17 * Math.sin(a * 1.37 + i * 1.9)), 0.1);
-      const face = Math.cos(a) > 0 ? -1 : 1;
-      bug.scale.x = Math.abs(bug.scale.x) * face;
+      const a = this.time / 850 + i * 2.4 + seed * 1.7;
+      bug.position.set(Math.sin(a) * 0.45, 0.62 + 0.42 * Math.sin(a * 1.37 + i * 1.9) + 0.1, Math.cos(a) * 0.38);
+      bug.rotation.y = a + Math.PI / 2 + Math.PI;
     });
   }
 
@@ -171,35 +173,71 @@ export class JarsView {
     const root = new Group();
     const color = new Color(HEX[jar.color]);
     const own: { dispose(): void }[] = [];
+    const lid = new Mesh(this.corkShape, this.corkLook);
+    lid.position.y = 2.12;
+    lid.castShadow = true;
 
-    const shine = flat(this.glow, W * 1.5, H * 1.05, 40, color);
-    shine.material.blending = AdditiveBlending;
-    shine.material.opacity = 0.62;
-    shine.position.y = H * 0.36;
-    const pool = flat(this.glow, W * 1.7, W * 0.7, 39, color);
-    pool.material.blending = AdditiveBlending;
-    pool.material.opacity = 0.7;
-    pool.position.y = 0;
-    const bugs = Array.from({ length: Math.min(6, jar.count) }, (_, i) => {
-      const size = (i % 2 ? 0.72 : 0.92) * NEAR;
-      return flat(this.bugMaps[jar.color], size, size * 0.96, 41);
-    });
-    const look = new MeshBasicMaterial({
-      map: this.jar.texture,
-      color: new Color('#ffffff').lerp(color, 0.28),
+    const glassLook = new MeshPhysicalMaterial({
+      color: new Color('#ffffff').lerp(color, 0.45),
+      roughness: 0.05,
       transparent: true,
-      depthTest: false,
+      opacity: 0.3,
+      envMapIntensity: 3.4,
+      clearcoat: 1,
       depthWrite: false,
+      side: 2,
     });
-    const glass = new Mesh(this.glass, look);
-    glass.renderOrder = 42;
+    // Glass is clearest face on and brightest at its edges.
+    glassLook.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <opaque_fragment>',
+        `float rim = pow(1.0 - abs(dot(normalize(vViewPosition), normal)), 2.4);
+         diffuseColor.a = clamp(0.16 + rim * 0.85 + dot(reflectedLight.directSpecular, vec3(0.6)), 0.0, 1.0);
+         outgoingLight += rim * diffuseColor.rgb * 0.5;
+         #include <opaque_fragment>`,
+      );
+    };
+    const glass = new Mesh(this.glass, glassLook);
+    glass.renderOrder = 9;
+    glass.castShadow = true;
+
+    const tint = (opacity: number): SpriteMaterial => new SpriteMaterial({ map: this.glow, color, blending: AdditiveBlending, transparent: true, opacity, depthWrite: false });
+    const shine = new Sprite(tint(0.8));
+    shine.scale.set(3.1, 3.2, 1);
+    shine.position.y = 0.85;
+    shine.renderOrder = 8;
+
+    const look = this.models.bug_far.material.clone();
+    look.color.copy(color).lerp(new Color('#ffffff'), 0.35);
+    look.emissive = color.clone();
+    look.emissiveMap = look.map;
+    look.emissiveIntensity = 1.5;
+    const bugs = Array.from({ length: jar.count }, () => {
+      const bug = copy(this.models.bug_far, 0.4);
+      bug.material = look;
+      bug.castShadow = false;
+      root.add(bug);
+      return bug;
+    });
+
     const tagMap = countTexture(jar.color, jar.count);
-    const tag = flat(tagMap, 1.5 * NEAR, 0.75 * NEAR, 43);
-    tag.position.set(0, 0.34, 0.6);
-    root.add(pool, shine, ...bugs, glass, tag);
-    own.push(look, tagMap, tag.material, shine.material, pool.material, ...bugs.map((b) => b.material));
+    const tag = new Sprite(new SpriteMaterial({ map: tagMap, depthTest: false }));
+    tag.scale.set(1.9, 0.95, 1);
+    tag.position.set(0, 0.35, 1.05);
+    tag.renderOrder = 12;
+
+    const ring = new Mesh(new RingGeometry(1.02, 1.3, 40).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: '#fff0b8', transparent: true, opacity: 0, blending: AdditiveBlending, depthWrite: false }));
+    ring.position.y = 0.03;
+    const pool = new Mesh(new PlaneGeometry(4.2, 4.2).rotateX(-Math.PI / 2), new MeshBasicMaterial({ map: this.glow, color, transparent: true, opacity: 0.5, blending: AdditiveBlending, depthWrite: false }));
+    pool.position.y = 0.02;
+
+    root.add(lid, glass, shine, tag, ring, pool);
+    // The lid comes first, so it can pop off when the jar tips.
+    root.children.unshift(root.children.splice(root.children.indexOf(lid), 1)[0]);
+    own.push(glassLook, shine.material, look, tagMap, tag.material, ring.geometry, ring.material, pool.geometry, pool.material);
+    root.scale.setScalar(HEIGHT / 2.35);
     this.scene.add(root);
-    return { root, bugs, tag, own };
+    return { root, bugs, tag, ring, own };
   }
 
   private discard(model: JarModel): void {
@@ -208,22 +246,18 @@ export class JarsView {
   }
 }
 
-function flat(map: Texture | null, width: number, height: number, order: number, color?: Color): Sprite {
-  const sprite = new Sprite(new SpriteMaterial({ map, color: color ?? 0xffffff, depthTest: false, depthWrite: false, transparent: true }));
-  sprite.scale.set(width, height, 1);
-  sprite.renderOrder = order;
-  return sprite;
-}
-
-/** The rounded front of a jar. Its origin is the middle of the base. */
-function roundFront(): PlaneGeometry {
-  const geometry = new PlaneGeometry(W, H, 24, 2);
-  geometry.translate(0, H / 2, 0);
-  const position = geometry.getAttribute('position') as BufferAttribute;
-  for (let i = 0; i < position.count; i++) {
-    const k = position.getX(i) / (W / 2);
-    position.setZ(i, Math.sqrt(Math.max(0, 1 - k * k)) * W * 0.4);
+function cork(): CanvasRenderingContext2D {
+  const g = canvas(256);
+  g.fillStyle = '#c79358';
+  g.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 900; i++) {
+    const x = (i * 97) % 256;
+    const y = (i * 61 + ((i * i) % 37)) % 256;
+    g.globalAlpha = 0.18 + (i % 5) * 0.09;
+    g.fillStyle = i % 3 === 0 ? '#7a4a22' : i % 3 === 1 ? '#e2b57c' : '#a06c38';
+    g.beginPath();
+    g.ellipse(x, y, 1 + (i % 4), 1 + (i % 3) * 0.7, i, 0, 7);
+    g.fill();
   }
-  return geometry;
+  return g;
 }
-

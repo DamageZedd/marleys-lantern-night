@@ -3,43 +3,47 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#1d1410" />
+    <meta name="theme-color" content="#17121f" />
     <title>Marley's Lantern Night</title>
   </head>
   <body>
-    <canvas id="game" aria-label="Firefly Hollow, a small village on a table"></canvas>
-    <header id="top">
-      <h1 class="gold">Marley's Lantern Night</h1>
-      <button id="town" type="button" aria-label="Choose a difficulty"><span id="town-name"></span></button>
+    <canvas id="game" aria-label="A small village on a table"></canvas>
+    <header id="top" hidden>
+      <button id="gear" type="button" aria-label="Menu"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" /></svg></button>
+      <div id="title"><b id="level-name"></b><span id="season"></span></div>
       <div id="paws" role="img"></div>
-      <p id="count"></p>
+      <div id="bar"><i></i><b id="count"></b></div>
     </header>
-    <button id="gear" type="button" aria-label="Settings">⚙</button>
     <div id="chain" class="gold" aria-live="polite"></div>
-    <div id="warning" role="status"><b>Branches full!</b><span>Fireflies on Marley's tail!</span></div>
+    <div id="tip" role="status"></div>
+    <div id="hand" aria-hidden="true" hidden><svg viewBox="0 0 64 80" width="64" height="80"><path d="M25 6c4 0 7 3 7 7v23l1-1c1-3 9-3 10 1l1 2c2-3 9-2 10 2v2c3-1 7 1 7 5v12c0 11-8 19-19 19h-5c-7 0-12-3-16-9L8 49c-2-4 0-7 3-9 3-1 6 0 7 3V13c0-4 3-7 7-7z" fill="#fff" stroke="#5a3016" stroke-width="3.5" stroke-linejoin="round" /></svg></div>
     <div id="shade" hidden></div>
     <section id="win" class="result" hidden>
       <h2 class="gold">Town<br />Complete!</h2>
       <div id="win-paws" role="img"></div>
-      <p class="ribbon"><b id="win-title"></b><span id="win-hint"></span></p>
-      <button id="next" class="green" type="button"><i></i><span></span></button>
-      <button id="replay" class="wood" type="button">Replay</button>
+      <p class="ribbon" id="win-hint"></p>
+      <button id="next" class="green" type="button">Next Level</button>
+      <button id="replay" class="wood" type="button">Play again</button>
     </section>
     <section id="lose" class="card" hidden>
-      <h2>The Town<br />Went Dark…</h2>
-      <img src="art/bug.webp" alt="" />
-      <button id="retry" class="green" type="button"><i></i><span>Retry Town</span></button>
-      <p>One more try?</p>
+      <h2>The Town Went Dark…</h2>
+      <p id="lose-hint"></p>
+      <button id="retry" class="green" type="button">Try Again</button>
     </section>
     <section id="menu" class="card" hidden>
-      <h2>Firefly Hollow</h2>
+      <h2>Marley's Lantern Night</h2>
       <div id="levels"></div>
       <label><input id="sound" type="checkbox" /> Sound</label>
       <label><input id="calm" type="checkbox" /> Less motion</label>
       <label><input id="symbols" type="checkbox" /> Bigger color symbols</label>
-      <button id="close" class="wood" type="button">Back to the game</button>
+      <button id="close" class="green" type="button">Back to the game</button>
     </section>
-    <p id="loading">Waking up the fireflies…</p>
+    <section id="splash">
+      <h1 class="gold">Marley's<br />Lantern Night</h1>
+      <div id="load"><i></i></div>
+      <p id="loading">Waking up the fireflies…</p>
+      <button id="play" class="green" type="button" hidden></button>
+    </section>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
