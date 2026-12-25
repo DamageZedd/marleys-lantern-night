@@ -1,5 +1,6 @@
 import { rng } from './random.ts';
 import { newGame, tap } from './rules.ts';
+import { TAIL_SLOT } from './types.ts';
 import type { GameState, Jar, Town } from './types.ts';
 
 export type Pick = (town: Town, state: GameState, random: () => number) => number;
@@ -71,4 +72,63 @@ export function solve(town: Town, columns: Jar[][], maxWaiting: number, nodeLimi
   };
 
   return search(newGame(town, columns));
+}
+
+/** The same as `winRate` with `randomPick`, but many times faster. The level search plays millions of games with it. */
+export function randomWinRate(town: Town, columns: Jar[][], games: number, seed: number): number {
+  const random = rng(seed);
+  const { spots, distance } = town;
+  const rank = spots.map((s) => s.id).sort((a, b) => distance[a] - distance[b] || a - b);
+  const place = new Int32Array(spots.length);
+  rank.forEach((id, i) => (place[id] = i));
+  const lit = new Uint8Array(spots.length);
+  const open: number[][] = [[], [], [], [], [], []];
+  const offer = (id: number): void => {
+    // Keeps the reachable lanterns of a color sorted, the one closest to the lamp last.
+    const list = open[spots[id].color];
+    let at = list.length;
+    while (at > 0 && place[list[at - 1]] < place[id]) at--;
+    if (list[at - 1] !== id && list[at] !== id) list.splice(at, 0, id);
+  };
+  let wins = 0;
+  for (let game = 0; game < games; game++) {
+    lit.fill(0);
+    for (const list of open) list.length = 0;
+    for (const s of spots) if (distance[s.id] === 1) offer(s.id);
+    const next = [0, 0, 0];
+    let dark = spots.length;
+    let waiting: { color: number; count: number }[] = [];
+    const land = (group: { color: number; count: number }): boolean => {
+      const list = open[group.color];
+      let landed = false;
+      while (group.count > 0 && list.length > 0) {
+        const id = list.pop()!;
+        lit[id] = 1;
+        dark--;
+        group.count--;
+        landed = true;
+        for (const n of spots[id].neighbors) if (!lit[n]) offer(n);
+      }
+      return landed;
+    };
+    while (dark > 0) {
+      const options = [0, 1, 2].filter((c) => next[c] < columns[c].length);
+      if (options.length === 0) break;
+      const column = options[Math.floor(random() * options.length)];
+      const jar = columns[column][next[column]++];
+      const poured = { color: jar.color as number, count: jar.count };
+      let moved = true;
+      while (moved) {
+        moved = land(poured);
+        for (const group of waiting) moved = land(group) || moved;
+        waiting = waiting.filter((g) => g.count > 0);
+      }
+      if (poured.count > 0) {
+        if (waiting.length > TAIL_SLOT) break;
+        waiting.push(poured);
+      }
+    }
+    if (dark === 0) wins++;
+  }
+  return wins / games;
 }

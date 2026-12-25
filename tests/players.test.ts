@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { newGame, paws } from '../src/game/rules.ts';
-import { carefulPick, randomPick, solve, winRate } from '../src/game/players.ts';
+import { level } from '../src/game/levels.ts';
+import { carefulPick, randomPick, solve, winRate, randomWinRate } from '../src/game/players.ts';
 import { rng } from '../src/game/random.ts';
 import { B, line, play, R, sevenBlue } from './helpers.ts';
 
@@ -51,4 +52,11 @@ test('win rate runs from never to always', () => {
   expect(winRate(town, buried, randomPick, 20, 1)).toBe(0);
   expect(winRate(line([R]), [[{ color: R, count: 1 }], [], []], randomPick, 20, 1)).toBe(1);
   expect(winRate(town, columns, carefulPick, 200, 1)).toBeGreaterThan(winRate(town, columns, randomPick, 200, 1) - 0.01);
+});
+
+test('the fast random player wins exactly as often as the plain one', () => {
+  for (const n of [2, 4, 9, 16, 28]) {
+    const { town, columns } = level(n);
+    expect(randomWinRate(town, columns, 200, n)).toBe(winRate(town, columns, randomPick, 200, n));
+  }
 });

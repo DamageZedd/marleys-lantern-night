@@ -17,6 +17,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 export type ModelName =
+  | 'cottage_a_lite' | 'cottage_b_lite' | 'bakery_lite' | 'flowers_lite' | 'inn_lite' | 'clock_lite' | 'tree_lite'
   | 'cottage_a' | 'cottage_b' | 'bakery' | 'flowers' | 'inn' | 'clock' | 'windmill' | 'sails' | 'tree' | 'bush' | 'bridge' | 'lamp' | 'branch' | 'bug_far';
 
 export interface Model {
@@ -27,6 +28,7 @@ export interface Model {
 }
 
 const NAMES: ModelName[] = [
+  'cottage_a_lite', 'cottage_b_lite', 'bakery_lite', 'flowers_lite', 'inn_lite', 'clock_lite', 'tree_lite',
   'cottage_a', 'cottage_b', 'bakery', 'flowers', 'inn', 'clock', 'windmill', 'sails', 'tree', 'bush', 'bridge', 'lamp', 'branch', 'bug_far',
 ];
 const ROUGH: Partial<Record<ModelName, number>> = { bug_far: 0.4 };
@@ -87,15 +89,23 @@ async function readActor(file: string, strandsOf: string, pictures: string): Pro
     t.flipY = false;
   }
   const meshes: Mesh[] = [];
+  const faces: MeshStandardMaterial[] = [];
   const bones = new Map<string, Bone>();
   scene.traverse((o) => {
     if (o instanceof Mesh) {
       meshes.push(o);
       const look = o.material as MeshStandardMaterial;
       if (look.name === strandsOf) Object.assign(look, { map: strands, normalMap: strandsNormal });
+      if (look.name === 'M_face') faces.push(look);
     }
     if (o instanceof Bone) bones.set(o.name, o);
   });
+  for (const look of faces) {
+    look.map = await textures.loadAsync('models/marley_face.webp');
+    look.map.colorSpace = SRGBColorSpace;
+    look.map.flipY = false;
+    look.map.anisotropy = 4;
+  }
   const poses: Actor['poses'] = {};
   const lifts: Actor['lifts'] = {};
   for (const clip of animations) {
@@ -116,7 +126,14 @@ export async function loadModels(progress: (done: number) => void): Promise<{ mo
     progress(++done / total);
     return value;
   };
-  const picture = async (file: string, color: boolean): Promise<Texture> => {
+  // Light models share the pictures of the full ones.
+  const pictures = new Map<string, Promise<Texture>>();
+  const picture = (name: string, color: boolean): Promise<Texture> => {
+    const file = name.replace('_lite', '');
+    if (!pictures.has(file)) pictures.set(file, fetchPicture(file, color));
+    return pictures.get(file)!;
+  };
+  const fetchPicture = async (file: string, color: boolean): Promise<Texture> => {
     const texture = await loader.loadAsync(`models/${file}.webp`);
     texture.flipY = false;
     texture.anisotropy = 4;

@@ -1,0 +1,1 @@
+{"name": "marley_stand", "mesh": "marley_side_42.ply", "faces": 17000, "size": 1536, "rough": 0.55, "edge": 7, "smooth": 4, "normal_weight": 0.12, "views": [{"image": "marley_side", "yaw": 0, "pitch": 0}, {"image": "marley_side_m", "yaw": 180, "pitch": 0}], "from": "(lum < .30)"}

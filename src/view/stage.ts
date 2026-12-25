@@ -14,6 +14,8 @@ import {
   Vector3,
   WebGLRenderer,
 } from 'three';
+import { panBy, WHOLE, zoomAt } from './zoom.ts';
+import type { Zoom } from './zoom.ts';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 export type Hit = { column: number } | 'marley' | 'kaitlyn' | 'town' | null;
@@ -39,7 +41,7 @@ export interface Fit {
   shift: number;
 }
 
-export function placeCamera(camera: PerspectiveCamera, fit: Fit, aspect: number, yaw = 0, pitch = 0): void {
+export function placeCamera(camera: PerspectiveCamera, fit: Fit, aspect: number, yaw = 0, pitch = 0, zoom: Zoom = WHOLE): void {
   const p = PITCH + pitch;
   camera.fov = FOV;
   camera.aspect = aspect;
@@ -51,7 +53,8 @@ export function placeCamera(camera: PerspectiveCamera, fit: Fit, aspect: number,
     LOOK.z + Math.cos(yaw) * Math.cos(p) * fit.distance,
   );
   camera.lookAt(LOOK);
-  camera.setViewOffset(aspect, 1, 0, -fit.shift, aspect, 1);
+  const room = 0.5 - 0.5 / zoom.scale;
+  camera.setViewOffset(aspect, 1, (room + zoom.x) * aspect, room + zoom.y - fit.shift, aspect / zoom.scale, 1 / zoom.scale);
   camera.updateMatrixWorld();
 }
 
@@ -97,13 +100,19 @@ export class Stage {
   private canvas: HTMLCanvasElement;
   private fit: Fit = { distance: 40, shift: 0 };
   private targets: Object3D[] = [];
-  private pointers = new Map<number, { x: number; y: number; hit: Hit; dragged: boolean; at: number }>();
+  private pointers = new Map<number, { x: number; y: number; lastX: number; lastY: number; hit: Hit; dragged: boolean; at: number }>();
   private turn = { yaw: 0, pitch: 0 };
   private time = 0;
   private slowFor = 0;
   private averageFrame = 16;
   private shakeFor = 0;
+  private zoom: Zoom = WHOLE;
+  private pinch: { far: number; x: number; y: number } | null = null;
+  /** Called when the player zooms in or out. */
+  onZoom: (scale: number) => void = () => {};
   private frames = 0;
+  /** Shadows are slow to draw, so they move every second frame, or every fourth on a slow phone. */
+  private shadowEvery = 2;
   private hemisphere = new HemisphereLight('#a9b6ff', '#5a3c28', 0.9);
   private key = new DirectionalLight('#ffd7a3', 2.3);
   private moon = new DirectionalLight('#7f9bff', 1.1);
@@ -116,6 +125,7 @@ export class Stage {
     renderer.toneMapping = ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.12;
     renderer.shadowMap.enabled = true;
+    renderer.shadowMap.autoUpdate = false; // see draw()
     renderer.shadowMap.type = PCFShadowMap;
     this.renderer = renderer;
     const { scene } = this;
@@ -151,6 +161,15 @@ export class Stage {
     this.targets.push(object);
   }
 
+  setZoom(zoom: Zoom): void {
+    this.zoom = zoom;
+    this.onZoom(zoom.scale);
+  }
+
+  showAll(): void {
+    this.setZoom(WHOLE);
+  }
+
   /** The village lights up the whole room as it wakes. `share` runs from 0 to 1. */
   setGlow(share: number): void {
     this.warmth.intensity = 10 + share * 38;
@@ -182,7 +201,6 @@ export class Stage {
           placeCamera(this.camera, this.fit, window.innerWidth / window.innerHeight, yaw, pitch);
           this.renderer.render(this.scene, this.camera);
         },
-        slowShadows: (on: boolean) => (this.renderer.shadowMap.autoUpdate = !on),
         info: () => ({ ...this.renderer.info.render, ...this.renderer.info.memory }),
       });
     }
@@ -197,7 +215,7 @@ export class Stage {
   }
 
   private draw(): void {
-    if (this.frames++ % 4 === 0) this.renderer.shadowMap.needsUpdate = true;
+    if (this.frames++ % this.shadowEvery === 0) this.renderer.shadowMap.needsUpdate = true;
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -205,8 +223,14 @@ export class Stage {
     const { canvas, pointers } = this;
     canvas.addEventListener('pointerdown', (e) => {
       const hit = this.pick(e.clientX, e.clientY);
-      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, hit, dragged: false, at: e.timeStamp });
-      this.onHold(hit);
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, hit, dragged: false, at: e.timeStamp });
+      if (pointers.size === 1) this.onHold(hit);
+      else {
+        // Two fingers pinch. They never tap.
+        for (const p of pointers.values()) p.dragged = true;
+        this.pinch = null;
+        this.onHold(null);
+      }
     });
     canvas.addEventListener('pointermove', (e) => {
       const p = pointers.get(e.pointerId);
@@ -216,18 +240,38 @@ export class Stage {
       if (!p.dragged && Math.hypot(dx, dy) < TAP_SLOP_PX) return;
       if (!p.dragged) this.onHold(null);
       p.dragged = true;
+      const moved = { x: (e.clientX - p.lastX) / window.innerWidth, y: (e.clientY - p.lastY) / window.innerHeight };
+      p.lastX = e.clientX;
+      p.lastY = e.clientY;
+      if (pointers.size > 1) {
+        const [a, b] = [...pointers.values()];
+        const now = { far: Math.hypot(a.lastX - b.lastX, a.lastY - b.lastY), x: (a.lastX + b.lastX) / 2 / window.innerWidth, y: (a.lastY + b.lastY) / 2 / window.innerHeight };
+        if (this.pinch) this.setZoom(panBy(zoomAt(this.zoom, now.far / Math.max(1, this.pinch.far), now.x, now.y), now.x - this.pinch.x, now.y - this.pinch.y));
+        this.pinch = now;
+        return;
+      }
+      if (this.zoom.scale > 1.02) {
+        this.setZoom(panBy(this.zoom, moved.x, moved.y));
+        return;
+      }
       this.turn.yaw = Math.max(-MAX_YAW, Math.min(MAX_YAW, -dx * 0.004));
       this.turn.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, dy * 0.002));
     });
     const end = (e: PointerEvent, tapped: boolean): void => {
       const p = pointers.get(e.pointerId);
       pointers.delete(e.pointerId);
+      this.pinch = null;
       if (!p || p.dragged) return;
       this.onHold(null);
       if (tapped && e.timeStamp - p.at < PEEK_MS) this.onTap(p.hit, p.x, p.y);
     };
     canvas.addEventListener('pointerup', (e) => end(e, true));
     canvas.addEventListener('pointercancel', (e) => end(e, false));
+    // A mouse wheel zooms too, for playing on a computer.
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      this.setZoom(zoomAt(this.zoom, Math.exp(-e.deltaY / 500), e.clientX / window.innerWidth, e.clientY / window.innerHeight));
+    }, { passive: false });
   }
 
   private pick(x: number, y: number): Hit {
@@ -239,7 +283,7 @@ export class Stage {
 
   private moveCamera(dt: number): void {
     this.time += dt;
-    if (![...this.pointers.values()].some((p) => p.dragged)) {
+    if (![...this.pointers.values()].some((p) => p.dragged && this.zoom.scale <= 1.02)) {
       const ease = Math.exp(-dt / 220);
       this.turn.yaw *= ease;
       this.turn.pitch *= ease;
@@ -253,6 +297,7 @@ export class Stage {
       window.innerWidth / window.innerHeight,
       this.turn.yaw + calm * Math.sin(this.time / 3800) * 0.045 + jolt,
       this.turn.pitch + calm * Math.sin(this.time / 5300) * 0.012,
+      this.zoom,
     );
   }
 
@@ -264,6 +309,6 @@ export class Stage {
     if (this.slowFor < 2000) return;
     this.slowFor = 0;
     if (this.renderer.getPixelRatio() > 1.25) this.renderer.setPixelRatio(1.25);
-    else this.renderer.shadowMap.autoUpdate = false; // from now on, shadows move every few frames
+    else this.shadowEvery = 4;
   }
 }

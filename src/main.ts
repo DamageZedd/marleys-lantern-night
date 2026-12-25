@@ -216,6 +216,7 @@ async function start(): Promise<void> {
     ui!.clear();
     if (again) village.reset();
     else village.show(current);
+    stage.showAll();
     flies.reset();
     lit = chain = peak = taps = 0;
     tailUsed = false;
@@ -226,6 +227,7 @@ async function start(): Promise<void> {
     showProgress();
     guide();
     if (number === 1) ui!.tip('Tap a glowing jar!');
+    else if (number === 8) teach('zoom', 'The village is growing! Pinch to zoom in for a closer look.', 6000);
     else if (number === 4) teach('peek', 'Not sure? Hold a jar to peek at where its fireflies go.', 6000);
     else if (number === 2) teach('color', 'Fireflies only light lanterns of their own color.', 5000);
     else if (number === 3) teach('wires', 'Light travels along the wires. Tap a lantern to see what it is linked to.', 6500);
@@ -262,6 +264,11 @@ async function start(): Promise<void> {
     return best?.id ?? null;
   }
 
+  let zoomedIn = false;
+  stage.onZoom = (scale) => {
+    zoomedIn = scale > 1.05;
+    ui!.zoomed(zoomedIn, () => stage.showAll());
+  };
   stage.onHold = (hit) => {
     const column = hit && typeof hit === 'object' ? hit.column : null;
     jars.setHeld(column);
@@ -304,7 +311,7 @@ async function start(): Promise<void> {
     village.update(dt);
     jars.update(dt);
     flies.update(dt);
-    ui!.hand(playing && pointing !== null && playback.idle ? stage.toScreen(jars.top(pointing, point)) : null);
+    ui!.hand(playing && !zoomedIn && pointing !== null && playback.idle ? stage.toScreen(jars.top(pointing, point)) : null);
   });
   ui.welcome(settings.level, () => {
     playing = true;

@@ -13,6 +13,7 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  Object3D,
   PlaneGeometry,
   Quaternion,
   Scene,
@@ -21,6 +22,7 @@ import {
   Vector3,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { onScreen } from '../game/levels.ts';
 import type { Level } from '../game/levels.ts';
 import { rng } from '../game/random.ts';
 import type { Season } from '../game/village.ts';
@@ -35,6 +37,8 @@ const TRAY_TOP = 1.05;
 const ORB = 0.3;
 const PICK_MS = 2200;
 const UP = new Vector3(0, 1, 0);
+/** The way to the camera, in the village. Lanterns are drawn this far toward it, so they look the same but no roof covers them. */
+const TOWARD = new Vector3(0.5, Math.SQRT1_2, 0.5).multiplyScalar(1.3);
 const WIRE = new Color('#f3e6cf');
 const WIRE_LIT = new Color('#ffcf4a').multiplyScalar(1.5);
 const WIRE_CHOSEN = new Color('#ffffff').multiplyScalar(2);
@@ -90,6 +94,7 @@ export class TownView {
   private size = new Vector3();
   private turn = new Quaternion();
   private faceCamera = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI / 4);
+  private markTurn = this.faceCamera.clone().multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 4));
   private flat = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 2);
   private color = new Color();
   private gray = new Color('#4d4b5c');
@@ -108,7 +113,8 @@ export class TownView {
     this.level = level;
     this.scale = REACH / (level.village.half * Math.SQRT2 * 1.06);
     this.root.scale.setScalar(this.scale);
-    this.orbScale = Math.min(1.7, Math.max(1, 0.95 / this.scale));
+    // As big as the space between the lanterns allows.
+    this.orbScale = Math.max(0.85, Math.min(0.95 / this.scale, closest(level) * 1.45));
     this.shareOfLight = Math.min(1, Math.sqrt(9 / level.town.spots.length));
     this.rise = 0;
     this.buildTray();
@@ -125,7 +131,7 @@ export class TownView {
   spotPosition(id: number, target: Vector3): Vector3 {
     const s = this.level.town.spots[id];
     this.root.updateWorldMatrix(true, false);
-    return target.set(s.x, s.y, s.z).applyMatrix4(this.root.matrixWorld);
+    return target.set(s.x, s.y, s.z).add(TOWARD).applyMatrix4(this.root.matrixWorld);
   }
 
   setLit(spot: number): void {
@@ -205,7 +211,8 @@ export class TownView {
   }
 
   private place(i: number): void {
-    const s = this.level.town.spots[i];
+    const spot = this.level.town.spots[i];
+    const s = { x: spot.x + TOWARD.x, y: spot.y + TOWARD.y, z: spot.z + TOWARD.z, color: spot.color };
     const base = this.colors[s.color];
     const lit = this.lit[i];
     const flash = this.flash[i];
@@ -225,14 +232,14 @@ export class TownView {
     this.color.copy(base).multiplyScalar(lit * Math.max(0.36, 0.55 * this.shareOfLight) + this.hint[i] * 0.7 + flash * 0.8);
     this.glows.setColorAt(i, this.color);
 
-    this.matrix.compose(this.position.set(s.x, 0.035, s.z), this.flat, this.size.setScalar(2.9 * (lit + flash * 0.5) + 0.001));
+    this.matrix.compose(this.position.set(spot.x, 0.035, spot.z), this.flat, this.size.setScalar(2.9 * (lit + flash * 0.5) + 0.001));
     this.halos.setMatrixAt(i, this.matrix);
     this.color.copy(base).lerp(this.colors[1], 0.45).multiplyScalar(lit * 0.4 * this.shareOfLight + flash * 0.25);
     this.halos.setColorAt(i, this.color);
 
     const mark = this.marks[s.color];
     const size = (this.strong ? 0.5 : 0.36) * grow * (1 - lit * 0.4);
-    this.matrix.compose(this.position.set(s.x + 0.23 * grow, y + 0.09 * grow, s.z + 0.23 * grow), this.faceCamera, this.size.setScalar(size));
+    this.matrix.compose(this.position.set(s.x + 0.165 * grow, y + 0.23 * grow, s.z + 0.165 * grow), this.markTurn, this.size.setScalar(size));
     mark.mesh.setMatrixAt(mark.spots.indexOf(i), this.matrix);
   }
 
@@ -251,7 +258,7 @@ export class TownView {
     this.along.divideScalar(long);
     this.wireTurn.setFromUnitVectors(UP, this.along);
     const thick = (1 + lit * 0.35 + chosen * 1.3) * (0.5 / this.scale);
-    this.position.set((p.x + q.x) / 2, (p.y + q.y) / 2, (p.z + q.z) / 2);
+    this.position.set((p.x + q.x) / 2, (p.y + q.y) / 2, (p.z + q.z) / 2).add(TOWARD);
     this.matrix.compose(this.position, this.wireTurn, this.wireSize.set(thick, free, thick));
     this.wires.setMatrixAt(i, this.matrix);
     this.matrix.compose(this.position, this.wireTurn, this.wireSize.set(thick * 2.1, free, thick * 2.1));
@@ -263,7 +270,7 @@ export class TownView {
   private buildTray(): void {
     const { village, number } = this.level;
     const size = village.half * 2;
-    const N = 96;
+    const N = Math.min(176, 24 * village.cells);
     const land = new PlaneGeometry(size, size, N, N).rotateX(-Math.PI / 2);
     const position = land.getAttribute('position') as BufferAttribute;
     const flow = streamPoints(village);
@@ -286,14 +293,15 @@ export class TownView {
     grass.receiveShadow = true;
 
     // A slice of soil shows under the grass, and follows the bed of the stream.
-    const soil = new Mesh(soilEdge(position, N + 1), new MeshStandardMaterial({ vertexColors: true, roughness: 1, side: 2 }));
+    const soil = new Mesh(soilEdge(position, N + 1, 0.5 / this.scale), new MeshStandardMaterial({ vertexColors: true, roughness: 1, side: 2 }));
     soil.receiveShadow = true;
     const frame = new MeshStandardMaterial({ map: WOOD(), roughness: 0.48 });
     this.built.add(grass, soil);
-    const down = -TRAY_TOP / this.scale;
-    for (const [height, wide, y] of [[0.34, 0.62, down + 0.17], [0.2, 0.42, down + 0.42], [0.14, 0.24, -0.74]] as const) {
-      const step = new Mesh(new RoundedBoxGeometry(size + wide, height, size + wide, 4, 0.07), frame);
-      step.position.y = Math.min(y, -0.5);
+    // The tray keeps its size on the table, however large the village on it is.
+    const real = 1 / this.scale;
+    for (const [height, wide, y] of [[0.3, 0.38, 0.15], [0.24, 0.26, 0.4], [0.12, 0.14, 0.57]] as const) {
+      const step = new Mesh(new RoundedBoxGeometry(size + wide * real, height * real, size + wide * real, 4, 0.045 * real), frame);
+      step.position.y = (y - TRAY_TOP) * real;
       step.castShadow = step.receiveShadow = true;
       this.root.add(step);
     }
@@ -322,9 +330,12 @@ export class TownView {
     const { village, town } = this.level;
     this.houses = [];
     this.sails = [];
+    // Big villages use light models. Up close or far away, the pictures on them are the same.
+    const light = village.cells >= 7;
+    const pickModel = (name: 'cottage_a' | 'cottage_b' | 'bakery' | 'flowers' | 'inn' | 'clock' | 'windmill' | 'tree') => this.models[light && name !== 'windmill' ? (`${name}_lite` as const) : name];
     for (const h of village.houses) {
       const cottage = h.kind === 'cottage' || h.kind === 'cottage2';
-      const model = this.models[h.kind === 'cottage' ? 'cottage_a' : h.kind === 'cottage2' ? 'cottage_b' : h.kind];
+      const model = pickModel(h.kind === 'cottage' ? 'cottage_a' : h.kind === 'cottage2' ? 'cottage_b' : h.kind);
       const mesh = copy(model, cottage ? 1.98 : model.size[1], true);
       // The best corner of the model faces the camera. A mirrored copy gives a second look.
       mesh.rotation.y = cottage === !h.turn ? Math.PI / 2 : 0;
@@ -355,12 +366,15 @@ export class TownView {
     const shrubs = this.models.bush.material.clone();
     shrubs.color.copy(leaves.color);
     shrubs.emissive.copy(leaves.emissive);
+    const forest = new Copies();
+    const round = copy(pickModel('tree'), 1);
+    round.material = leaves;
+    // Shadows this small are hard to see and slow to draw.
+    round.castShadow = !light;
+    const fir = pine(village.season, 1);
     for (const t of village.trees) {
-      const mesh = t.pine ? pine(village.season, t.size) : copy(this.models.tree, 2.25 * t.size);
-      if (!t.pine) (mesh as Mesh).material = leaves;
-      mesh.position.set(t.x, -0.02, t.z);
-      mesh.rotation.y = t.pine ? t.turn : Math.PI / 4 + (t.turn - 2) * 0.12;
-      this.built.add(mesh);
+      if (t.pine) forest.add(fir, t.x, -0.02, t.z, t.turn, t.size);
+      else forest.add(round, t.x, -0.02, t.z, Math.PI / 4 + (t.turn - 2) * 0.12, 2.25 * t.size);
     }
     for (const b of village.bridges) {
       const mesh = copy(this.models.bridge, 1.05);
@@ -373,7 +387,11 @@ export class TownView {
     const random = rng(this.level.number * 13 + 1);
     const taken = [...village.houses, ...village.trees, village.start, ...village.stream, ...village.bridges];
     const petals = ['#ff8fb1', '#ffe07a', '#ffffff', '#c9a2ff'];
-    const flower = new SphereGeometry(0.055, 8, 6);
+    const flower = new SphereGeometry(0.055, 6, 4);
+    const blooms = petals.map((color) => new Mesh(flower, new MeshStandardMaterial({ color, roughness: 0.7 })));
+    const bush = copy(this.models.bush, 1);
+    bush.material = shrubs;
+    bush.castShadow = false;
     for (let i = 0; i < village.cells * village.cells * 4; i++) {
       const x = (random() - 0.5) * (village.half * 2 - 0.7);
       const z = (random() - 0.5) * (village.half * 2 - 0.7);
@@ -382,21 +400,13 @@ export class TownView {
       if (i % 4 === 0) {
         // A bush is the crown of a tree, with its trunk below the ground.
         const height = 1 + random() * 0.4;
-        const bush = copy(this.models.bush, height);
-        bush.material = shrubs;
-        bush.castShadow = false;
-        bush.position.set(x, -height * 0.46, z);
-        bush.rotation.y = Math.PI / 4;
-        this.built.add(bush);
+        forest.add(bush, x, -height * 0.46, z, Math.PI / 4, height);
       } else if (village.season !== 'winter') {
-        const look = new MeshStandardMaterial({ color: petals[Math.floor(random() * 4)], roughness: 0.7 });
-        for (let k = 0; k < 4; k++) {
-          const bloom = new Mesh(flower, look);
-          bloom.position.set(x + (random() - 0.5) * 0.4, 0.07 + random() * 0.05, z + (random() - 0.5) * 0.4);
-          this.built.add(bloom);
-        }
+        const bloom = blooms[Math.floor(random() * 4)];
+        for (let k = 0; k < 4; k++) forest.add(bloom, x + (random() - 0.5) * 0.4, 0.07 + random() * 0.05, z + (random() - 0.5) * 0.4, 0, 1);
       }
     }
+    forest.build(this.built);
     // The village square: a stone basin around a lamp that never goes out.
     const stone = new MeshStandardMaterial({ color: '#a59eab', roughness: 0.9 });
     const basin = new Mesh(new LatheGeometry([[0, 0.02], [0.62, 0.02], [0.66, 0.1], [0.6, 0.3], [0.5, 0.32], [0.46, 0.16], [0, 0.14]].map(([r, y]) => new Vector2(r, y)), 28), stone);
@@ -438,7 +448,6 @@ export class TownView {
       shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += vColor.rgb * 0.5;');
     };
     this.orbs = new InstancedMesh(orb(), glass, n);
-    this.orbs.castShadow = true;
     const light = { map: glowTexture(), transparent: true, blending: AdditiveBlending, depthWrite: false };
     this.glows = new InstancedMesh(new PlaneGeometry(1, 1), new MeshBasicMaterial(light), n);
     this.halos = new InstancedMesh(new PlaneGeometry(1, 1), new MeshBasicMaterial(light), n);
@@ -492,6 +501,44 @@ export class TownView {
 
 const CELL_WIDE = 2.4;
 
+/** The smallest gap between two lanterns as the player sees them, in village units. */
+function closest(level: Level): number {
+  const at = level.town.spots.map(onScreen);
+  let gap = 9;
+  at.forEach((a, i) => {
+    for (let j = 0; j < i; j++) gap = Math.min(gap, Math.hypot(a[0] - at[j][0], a[1] - at[j][1]));
+  });
+  return gap;
+}
+
+/** Draws many copies of the same thing at once, which is much faster than one by one. */
+class Copies {
+  private places = new Map<Object3D, Matrix4[]>();
+
+  add(thing: Object3D, x: number, y: number, z: number, turn: number, size: number): void {
+    const place = new Matrix4().compose(new Vector3(x, y, z), new Quaternion().setFromAxisAngle(UP, turn), new Vector3(size, size, size));
+    const places = this.places.get(thing);
+    if (places) places.push(place);
+    else this.places.set(thing, [place]);
+  }
+
+  build(into: Group): void {
+    const all = new Matrix4();
+    for (const [thing, places] of this.places) {
+      thing.updateMatrixWorld(true);
+      thing.traverse((part) => {
+        if (!(part instanceof Mesh)) return;
+        const many = new InstancedMesh(part.geometry, part.material, places.length);
+        places.forEach((place, i) => many.setMatrixAt(i, all.multiplyMatrices(place, part.matrixWorld)));
+        many.castShadow = part.castShadow;
+        many.receiveShadow = part.receiveShadow;
+        many.frustumCulled = false;
+        into.add(many);
+      });
+    }
+  }
+}
+
 /** A glass lantern with a little metal cap, as one shape. */
 function orb(): SphereGeometry {
   const g = new SphereGeometry(ORB, 20, 16);
@@ -539,11 +586,11 @@ function pine(season: Season, size: number): Group {
 }
 
 /** The four cut sides of the ground, from the edge of the grass down to the tray, in bands of soil. */
-function soilEdge(land: BufferAttribute, n: number): BufferGeometry {
+function soilEdge(land: BufferAttribute, n: number, deep: number): BufferGeometry {
   const points: number[] = [];
   const shades: number[] = [];
   const index: number[] = [];
-  const bands: [number, string][] = [[0, '#6f9a3c'], [0.07, '#5f8433'], [0.08, '#7a5230'], [0.3, '#684326'], [0.62, '#4d301b']];
+  const bands: [number, string][] = [[0, '#6f9a3c'], [0.1, '#5f8433'], [0.11, '#7a5230'], [0.45, '#684326'], [1, '#4d301b']];
   const shade = new Color();
   const sides = [(i: number) => i, (i: number) => (n - 1) * n + i, (i: number) => i * n, (i: number) => i * n + n - 1];
   for (const side of sides) {
@@ -552,8 +599,8 @@ function soilEdge(land: BufferAttribute, n: number): BufferGeometry {
       const v = side(i);
       const top = land.getY(v) + 0.05;
       for (const [down, color] of bands) {
-        const wave = down > 0.1 ? Math.sin(i * 0.31 + down * 9) * 0.03 : 0;
-        points.push(land.getX(v), Math.max(-0.8, top - down * (down > 0.6 ? 1.4 : 1) + wave), land.getZ(v));
+        const wave = down > 0.2 ? Math.sin(i * 0.31 + down * 9) * 0.05 * deep : 0;
+        points.push(land.getX(v), down === 1 ? -deep : top - down * deep + wave, land.getZ(v));
         shade.set(color);
         shades.push(shade.r, shade.g, shade.b);
       }

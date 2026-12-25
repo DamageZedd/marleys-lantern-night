@@ -7,9 +7,9 @@ SIZE = {'kaitlyn': (2048, 1024), 'kaitlyn_wow': (2048, 0), 'kaitlyn_worry': (204
 total = 0
 for n in sys.argv[1:]:
     c, m = SIZE.get(n, (512, 512))
-    Image.open(OUT + n + '_color.png').resize((c, c), Image.LANCZOS).save(DST + n + '_color.webp', quality=88, method=6)
-    if not m: continue
-    Image.open(OUT + n + '_normal.png').resize((m, m), Image.LANCZOS).save(DST + n + '_normal.webp', quality=86, method=6)
+    lite = n.endswith('_lite')  # a light mesh that shares the pictures of the full one
+    if not lite: Image.open(OUT + n + '_color.png').resize((c, c), Image.LANCZOS).save(DST + n + '_color.webp', quality=88, method=6)
+    if not lite: Image.open(OUT + n + '_normal.png').resize((m, m), Image.LANCZOS).save(DST + n + '_normal.webp', quality=86, method=6)
     z = np.load(OUT + n + '.npz'); v, f, uv, nor = z['v'], z['f'], z['uv'], z['n']
     if len(v) % 2: v, uv, nor = [np.vstack([q, q[-1:]]) for q in (v, uv, nor)]
     a, b = v.min(0), v.max(0); nor = nor / (np.linalg.norm(nor, axis=1, keepdims=True) + 1e-9)

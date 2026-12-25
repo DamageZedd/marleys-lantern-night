@@ -33,6 +33,22 @@ test('levels grow: more colors, more lanterns, bigger towns', () => {
   expect(shape(10).colors).toBe(5);
 });
 
+test('every level adds a house and the map keeps growing', () => {
+  for (let n = 1; n <= 55; n++) expect(level(n).village.houses.length, `level ${n}`).toBe(n + 2);
+  expect(shape(1).cells).toBe(4);
+  expect(shape(12).cells).toBeGreaterThanOrEqual(7);
+  expect(shape(50).cells).toBeGreaterThanOrEqual(12);
+});
+
+test('lanterns cover the whole map, not only the middle', () => {
+  for (const n of [5, 15, 30, 55]) {
+    const { town, village } = level(n);
+    for (const side of [(s: { x: number; z: number }) => s.x, (s: { x: number; z: number }) => -s.x, (s: { x: number; z: number }) => s.z, (s: { x: number; z: number }) => -s.z]) {
+      expect(Math.max(...town.spots.map(side)), `level ${n}`).toBeGreaterThan(village.half * 0.6);
+    }
+  }
+});
+
 test('levels are meant to get harder without end', () => {
   for (let n = 5; n <= 200; n++) {
     expect(targets(n).random[1]).toBeLessThanOrEqual(targets(n - 1).random[1]);

@@ -64,7 +64,7 @@ const GRASS: Record<Season, [string, string, string]> = {
 
 /** The ground of one village, seen from above: grass, stone paths, and the stream bed. */
 export function ground(village: Village, seed: number): CanvasRenderingContext2D {
-  const N = 1024;
+  const N = village.cells > 6 ? 2048 : 1024;
   const g = canvas(N);
   const random = rng(seed + 5);
   const size = village.half * 2;

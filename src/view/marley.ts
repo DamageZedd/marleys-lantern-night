@@ -29,12 +29,10 @@ const ease = (t: number): number => t * t * (3 - 2 * t);
 const HOME = { x: 3.75, z: -3.75 };
 const FACE_JARS = -0.36;
 /** One unit of Marley's model, in the scene. A little smaller near the jars, where the camera is closest. */
-const CAT_SCALE = 3.35;
+const CAT_SCALE = 3.05;
 /** Where Marley stands to swat each jar: behind it and to its left. */
 const BESIDE = JAR_X.map((x) => ({ x: Math.max(-3.75, x - 1.05), z: JAR_Z - 2.15 }));
 /** Fireflies sit on the last bones of the tail. */
-/** How far a lid turns to close, around its own bone. */
-const LID_SHUT = 1.05;
 const PERCHES: [string, number][] = [['tail5', 0.13], ['tail4', 0.05], ['tail3', 0.02], ['tail5', 0.03], ['tail4', 0.12], ['tail3', 0.1]];
 
 /** Kaitlyn and Marley at the table, as real 3D models. */
@@ -75,11 +73,10 @@ export class Cast {
       look.transparent = true;
       mesh.renderOrder = 8;
       look.metalness = 0;
-      look.roughness = look.name === 'M_eye' ? 0.06 : 0.5;
-      look.envMapIntensity = look.name === 'M_eye' ? 2.4 : 1.1;
-      // Black fur needs a soft edge of light to stand out at night, and eyes that shine a little.
-      if (look.name === 'M_eye') glowSoftly(look, '#ffffff', 0, 0.4);
-      else glowSoftly(look, '#8fa2ea', 1.6, 0.5);
+      look.roughness = 0.5;
+      look.envMapIntensity = 1.1;
+      // Black fur needs a soft edge of light to stand out at night.
+      glowSoftly(look, '#8fa2ea', 1.2, 0.6, look.name === 'M_face');
     }
     const contact = new Mesh(new PlaneGeometry(1.5, 1.9).rotateX(-Math.PI / 2), new MeshBasicMaterial({ map: glowTexture(), color: '#140703', transparent: true, depthWrite: false }));
     contact.position.y = 0.006;
@@ -222,8 +219,11 @@ export class Cast {
     lean('earL', 0, 0, flick * Math.sin(time / 28));
     this.catBlink -= dt;
     if (this.catBlink < -190) this.catBlink = 2300 + ((time * 11) % 3100);
-    const shut = mood === 'yawn' ? 0 : mood === 'pet' ? 0.75 : this.catBlink < 0 ? Math.sin((-this.catBlink / 190) * Math.PI) : 0;
-    for (const lid of ['lidL', 'lidR']) lean(lid, shut * LID_SHUT, 0, 0);
+    const shut = mood === 'yawn' && moment.kind === 'rest' ? 1 : mood === 'pet' ? 0.75 : this.catBlink < 0 ? Math.sin((-this.catBlink / 190) * Math.PI) : 0;
+    for (const mesh of this.marley.meshes) {
+      const at = mesh.morphTargetDictionary?.shut;
+      if (at !== undefined && mesh.morphTargetInfluences) mesh.morphTargetInfluences[at] = shut;
+    }
 
     if (moment.kind === 'rest' && (mood === 'happy' || mood === 'wow')) height = Math.abs(Math.sin(this.elapsed / 210)) * 0.55 * Math.max(0, 1 - this.elapsed / 2600);
     const turnBy = Math.atan2(Math.sin(heading - this.yaw), Math.cos(heading - this.yaw));
@@ -285,9 +285,11 @@ export class Cast {
 }
 
 /** Skin and hair let some light through, so they never go flat black in shadow and get a warm edge. */
-function glowSoftly(look: MeshStandardMaterial, edge: string, strength: number, own: number): void {
+function glowSoftly(look: MeshStandardMaterial, edge: string, strength: number, own: number, fades = false): void {
   const c = new Color(edge).multiplyScalar(strength);
   look.onBeforeCompile = (shader) => {
+    // The face picture melts into plain black fur where the head turns away.
+    if (fades) shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', 'diffuseColor.rgb = mix(vec3(0.0150, 0.0143, 0.0136), diffuseColor.rgb, vColor.r);');
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <opaque_fragment>',
       `float side = pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 3.0);
@@ -295,5 +297,5 @@ function glowSoftly(look: MeshStandardMaterial, edge: string, strength: number, 
        #include <opaque_fragment>`,
     );
   };
-  look.customProgramCacheKey = () => `soft${edge}${strength}${own}`;
+  look.customProgramCacheKey = () => `soft${edge}${strength}${own}${fades}`;
 }

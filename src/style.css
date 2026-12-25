@@ -107,6 +107,7 @@ img.lost { filter: grayscale(1) brightness(0.45); transform: scale(0.84); }
 #hand svg { display: block; width: calc(var(--u) * 15); height: auto; animation: press 0.95s ease-in-out infinite; transform-origin: 40% 10%; }
 @keyframes press { 0%, 100% { transform: translateY(26%) rotate(-8deg); } 50% { transform: translateY(0) rotate(-8deg) scale(0.9); } }
 
+#whole { position: fixed; left: 50%; bottom: calc(var(--safe-bottom) + 14px); transform: translateX(-50%); min-height: 48px; }
 #shade { position: fixed; inset: 0; background: linear-gradient(rgb(12 6 18 / 45%), transparent 45%, rgb(12 6 18 / 55%)); }
 #shade.deep { background: rgb(12 6 18 / 62%); }
 .result { position: fixed; inset: calc(var(--safe-top) + 2%) 0 calc(var(--safe-bottom) + 2.5%); display: flex; flex-direction: column; align-items: center; gap: calc(var(--u) * 2); animation: drop 0.55s cubic-bezier(0.2, 1.5, 0.4, 1); }

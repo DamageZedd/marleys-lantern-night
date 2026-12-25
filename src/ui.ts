@@ -133,6 +133,13 @@ export class Ui {
     if (ms > 0) this.tipTimer = window.setTimeout(() => box.classList.remove('show'), ms);
   }
 
+  /** Offers a way back once the player has zoomed in. */
+  zoomed(on: boolean, back: () => void): void {
+    const button = find('whole');
+    button.hidden = !on;
+    button.onclick = back;
+  }
+
   /** Points a hand at a place on the screen, or hides it. */
   hand(at: { x: number; y: number } | null): void {
     const hand = find('hand');
