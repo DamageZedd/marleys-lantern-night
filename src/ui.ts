@@ -125,7 +125,8 @@ export class Ui {
   /** Shows a short message. It stays until replaced when `ms` is 0. */
   tip(text: string, ms = 0, alarm = false): void {
     const box = find('tip');
-    box.textContent = text;
+    // A hidden tip keeps its words while it fades.
+    if (text) box.textContent = text;
     box.classList.toggle('alarm', alarm);
     box.classList.toggle('show', text !== '');
     window.clearTimeout(this.tipTimer);
