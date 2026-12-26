@@ -7,7 +7,7 @@ for s in steps:
     except Exception: traceback.print_exc(); sys.exit(1)
 S = bpy.context.scene; w = bpy.data.worlds.new('V'); w.use_nodes = True; b = next(n for n in w.node_tree.nodes if n.type == 'BACKGROUND'); b.inputs[0].default_value = (.42, .42, .46, 1); b.inputs[1].default_value = .8; S.world = w
 for d, e, c in (((-1, -1.2, 1.6), 3.2, (1, .93, .84)), ((1.5, .6, .8), 1.6, (.75, .82, 1)), ((-.4, 1.6, 1), 2, (.8, .85, 1))):
-    l = bpy.data.lights.new('L', 'SUN'); l.energy = e; l.color = c; l.angle = .3; o = bpy.data.objects.new('L', l); S.collection.objects.link(o); o.rotation_euler = Vector(d).to_track_quat('Z', 'Y').to_euler()
+    l = bpy.data.lights.new('L', 'SUN'); l.energy = e; l.color = c; l.angle = 1.1; o = bpy.data.objects.new('L', l); S.collection.objects.link(o); o.rotation_euler = Vector(d).to_track_quat('Z', 'Y').to_euler()
 cam = bpy.data.cameras.new('C'); cam.lens = float(__import__("os").environ.get("LENS","60")); co = bpy.data.objects.new('C', cam); S.collection.objects.link(co); S.camera = co; S.render.resolution_x = S.render.resolution_y = size; S.render.image_settings.file_format = 'PNG'; S.view_settings.view_transform = 'Standard'
 import numpy as np
 tiles = []

@@ -96,11 +96,12 @@ export class Cast {
       look.envMapIntensity = look.name === 'K_eye' ? 2.2 : 0.7;
       // Warm evening tones: the room's light is cool and bright, and would wash her out.
       if (look.name === 'K_skin') {
-        look.color.set('#f1c7aa');
-        glowSoftly(look, '#ff8a5c', 0.28, 0.16);
+        look.color.set('#efcdc0');
+        likeSkin(look);
       } else if (look.name === 'K_hair') {
-        look.color.setRGB(2.2, 2.0, 1.85);
-        glowSoftly(look, '#ffb070', 0.3, 0.3);
+        look.color.setRGB(1.62, 1.32, 1.1);
+        look.normalScale.set(0.45, 0.45);
+        likeHair(look);
       }
       else if (look.name !== 'K_cloth') glowSoftly(look, '#ffffff', 0, 0.35);
     }
@@ -282,6 +283,51 @@ export class Cast {
     for (const eye of ['eyeL', 'eyeR']) lean(eye, -down, 0, look * 0.12);
     this.kaitlyn.root.position.y = -1.05 * SCALE + (mood === 'happy' ? Math.abs(Math.sin(this.elapsed / 190)) * 0.25 * Math.max(0, 1 - this.elapsed / 3000) : 0);
   }
+}
+
+/** Adds light to a material's own shading. `code` changes `outgoingLight`. */
+function addLight(look: MeshStandardMaterial, name: string, code: string, varyings = ''): void {
+  look.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('void main() {', `${varyings}\nvoid main() {`).replace('#include <opaque_fragment>', `${code}\n#include <opaque_fragment>`);
+  };
+  look.customProgramCacheKey = () => name;
+}
+
+/** Light sinks into skin and comes out red: shadows get a warm, soft edge and never turn gray. */
+function likeSkin(look: MeshStandardMaterial): void {
+  addLight(look, 'skin', `
+    vec3 toEye = normalize(vViewPosition);
+    float edge = pow(1.0 - clamp(dot(toEye, normal), 0.0, 1.0), 3.0);
+    // The room light is even, so nose, cheeks and chin need a little extra shape from above.
+    float above = dot(normal, normalize(vec3(-0.35, 0.80, 0.50)));
+    outgoingLight *= mix(vec3(0.70, 0.63, 0.62), vec3(1.10, 1.08, 1.06), smoothstep(-0.35, 0.75, above));
+    outgoingLight += vec3(1.0, 0.86, 0.74) * pow(max(0.0, dot(normal, normalize(normalize(vec3(-0.45, 0.75, 0.55)) + toEye))), 26.0) * 0.075;
+    outgoingLight += diffuseColor.rgb * (vec3(0.09, 0.08, 0.085) + vec3(0.50, 0.30, 0.24) * edge);
+    #if NUM_DIR_LIGHTS > 0
+      float facing = dot(normal, directionalLights[0].direction);
+      outgoingLight += diffuseColor.rgb * vec3(0.40, 0.12, 0.08) * exp(-pow(facing * 2.6 - 0.15, 2.0)) * 0.30;
+    #endif
+  `);
+}
+
+/** Hair shines in a band across the strands, which slides along as the head turns. */
+function likeHair(look: MeshStandardMaterial): void {
+  addLight(look, 'hair', `
+    vec3 toEye = normalize(vViewPosition);
+    float edge = pow(1.0 - clamp(dot(toEye, normal), 0.0, 1.0), 3.0);
+    vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition);
+    vec2 ux = dFdx(vMapUv), uy = dFdy(vMapUv);
+    vec3 along = (py * ux.x - px * uy.x) * sign(ux.x * uy.y - ux.y * uy.x);
+    along = normalize(along - normal * dot(along, normal) + vec3(1e-6));
+    vec3 gloss = vec3(0.0);
+    #if NUM_DIR_LIGHTS > 0
+      vec3 middle = normalize(directionalLights[0].direction + toEye);
+      float a = dot(normalize(along + normal * 0.12), middle), b = dot(normalize(along - normal * 0.10), middle);
+      gloss = vec3(1.0, 0.74, 0.52) * pow(max(0.0, 1.0 - a * a), 28.0) * 0.035 + diffuseColor.rgb * pow(max(0.0, 1.0 - b * b), 9.0) * 0.6;
+    #endif
+    float strand = 0.35 + 2.2 * dot(diffuseColor.rgb, vec3(0.6, 0.3, 0.1));
+    outgoingLight += diffuseColor.rgb * (0.62 + 0.7 * edge) + gloss * min(1.0, strand);
+  `);
 }
 
 /** Skin and hair let some light through, so they never go flat black in shadow and get a warm edge. */

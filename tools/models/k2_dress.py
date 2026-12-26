@@ -6,7 +6,7 @@ from mathutils.bvhtree import BVHTree
 k1 = bpy.app.driver_namespace['k1']; add, srgb, S, me, C, faces, fs, paint = (k1[x] for x in ('add', 'srgb', 'S', 'me', 'C', 'faces', 'fs', 'paint'))
 for p in ('Kf_hair', 'Kf_top', 'Kf_jeans', 'Kf_shoe', 'Kf_ring'): k1['drop'](p)
 rng = np.random.default_rng(4); head = np.array((0, -.012, 1.49))
-HAIR, LIGHT, DEEP = srgb('#3d271b'), srgb('#6e4a34'), srgb('#1d110b')
+HAIR, LIGHT, DEEP = srgb('#4c3022'), srgb('#946244'), srgb('#22140d')
 scalp = BVHTree.FromPolygons([tuple(v) for v in C], [f for f in faces if min(C[list(f), 2]) > 1.30])
 def out_of_head(p, gap):
     hit, nrm, _, d = scalp.find_nearest(Vector(p)); q = np.array(p); h, nn = np.array(hit), np.array(nrm); side = (q - h) @ nn
@@ -16,7 +16,7 @@ whole = BVHTree.FromPolygons([tuple(v) for v in C], [f for f in faces if max(abs
 def out_of_body(p, gap):
     hit, nrm, _, d = whole.find_nearest(Vector(p)); h, nn = np.array(hit), np.array(nrm); side = (np.array(p) - h) @ nn
     return h + nn * gap if side < gap and d < .08 else np.array(p)
-def lock(path, width, thick, shade, seg=34, sides=8, tip=.14):
+def lock(path, width, thick, shade, seg=34, sides=8, tip=.14, swell_=0, root=0):
     """One soft, flat lock of hair along a path. It keeps its body almost to the end, then closes in a rounded tip."""
     P = np.array(path); L = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]; long = L[-1]; L /= long; t = np.linspace(0, 1, seg)
     Q = np.stack([np.interp(t, L, P[:, k]) for k in range(3)], 1)
@@ -26,43 +26,43 @@ def lock(path, width, thick, shade, seg=34, sides=8, tip=.14):
         away = Q[i] - np.array((0, .0, min(1.47, max(Q[i][2], 1.1)))); away -= T[i] * (away @ T[i]); away /= np.linalg.norm(away) + 1e-9
         if prev is not None: away = prev * .55 + away * .45; away -= T[i] * (away @ T[i]); away /= np.linalg.norm(away)
         prev = away; side = np.cross(T[i], away); f = t[i]
-        w = min(1, .35 + f * 5) * (1 - (1 - tip) * max(0, (f - .60) / .40) ** 1.5) * (math.sqrt(max(0, 1 - ((f - .93) / .07) ** 2)) if f > .93 else 1); w = max(w, .04)
+        w = (1 + root * math.exp(-(f / .30) ** 4) + swell_ * math.exp(-((f - .66) / .24) ** 2)) * min(1, .35 + f * 5) * (1 - (1 - tip) * max(0, (f - .60) / .40) ** 1.5) * (math.sqrt(max(0, 1 - ((f - .93) / .07) ** 2)) if f > .93 else 1); w = max(w, .04)
         for j in range(sides + 1):
             a = 2 * math.pi * j / sides; o, u = math.cos(a), math.sin(a); bulge = 1 - .22 * o * o
             VS.append(tuple(Q[i] + side * (o * width * w) + away * (u * thick * bulge * min(1, w * 1.5) * min(1, .40 + f * 4)))); UV.append((j / sides * max(1, round(width / .011)), f * long * 2.2 + shade * 7))
-            g = .5 + .5 * u; c = DEEP * (1 - g) + (HAIR * (1 - .5 * shade) + LIGHT * .5 * shade) * g; band = .86 + .30 * math.exp(-((f - .20) / .07) ** 2); CC.append(c * band * (.80 + .30 * min(1, f * 1.6)))
+            g = .5 + .5 * u; c = (DEEP * .3 + HAIR * .7) * (1 - g) + (HAIR * (1 - .5 * shade) + LIGHT * .5 * shade) * g; band = .86 + .30 * math.exp(-((f - .22) / .10) ** 2) * .5; CC.append(c * band * (.84 + .30 * min(1, f * 1.6)))
     for i in range(seg - 1):
         for j in range(sides): FC.append((base + i * (sides + 1) + j, base + i * (sides + 1) + j + 1, base + (i + 1) * (sides + 1) + j + 1, base + (i + 1) * (sides + 1) + j))
-PART = .010
+PART = .017
 FRONT = [(.004, 1.5700), (.030, 1.5620), (.056, 1.5440), (.077, 1.5160), (.092, 1.4820)]  # the hairline, from the parting to the temple
-def strand(s, back, layer, length, wave, width, thick, turns=2.3, jitter=.45, sides=8):
-    """From the parting, over the head, down past the shoulder. `back` runs from 0 at the face to 1 behind.
-    On her right (s = -1) the hair falls in front of the shoulder. On her left it is tucked behind the ear."""
-    y0 = -.112 + back * .165; hit = scalp.ray_cast(Vector((PART * (1 - back), y0, 1.8)), Vector((0, 0, -1)))[0]; top = np.array(hit) + (s * .002, 0, .002 + layer * .35); over = [top]
-    ang = (-.36 + back * 1.88) if s < 0 else (.24 + back * 1.28); side = np.array((s * .100 * math.cos(ang), -.004 + .112 * math.sin(ang), 1.470))
-    for u in np.linspace(.10, 1, 11):
-        a = u * math.pi / 2; p = np.array((top[0] * (1 - u) + side[0] * math.sin(a), y0 + (side[1] - y0) * (u ** 1.15 if s < 0 else u ** 1.5), side[2] + (top[2] - side[2]) * math.cos(a) ** .9))
-        if back < .22:
-            fx, fz = np.interp(u, np.linspace(0, 1, 5), [q[0] for q in FRONT]), np.interp(u, np.linspace(0, 1, 5), [q[1] for q in FRONT]); h = scalp.ray_cast(Vector((s * fx + PART * (1 - u), -.4, fz)), Vector((0, 1, 0)))[0]
-            if h is not None: k = (1 - back / .22) ** 1.2 * (1 if s < 0 else min(1, (1 - u) / .45)); p = p * (1 - k) + np.array(h) * k
-        over.append(out_of_head(p, .007 + layer * (.4 + .6 * u) + .021 * math.sin(u ** .8 * math.pi) ** 1.7 * min(1, u * 2) + .013 * u ** 1.5))
-    e = over[-1]; n_ = 30; out = np.array((e[0] * 1.15, e[1], 0)); out /= np.linalg.norm(out) + 1e-9; along = np.array((-out[1], out[0], 0)); ph = back * 5.5 * s + (0 if s > 0 else 2.0) + rng.uniform(-jitter, jitter); pts = over
+def smooth(x): x = min(1, max(0, x)); return x * x * (3 - 2 * x)
+def crown(s, back, lift):
+    """The way over the head: up from the parting, a soft arch, past the temple, then behind the ear."""
+    y0 = -.108 + back * .160; px = PART * (1 - back) + .002 * s; hit = scalp.ray_cast(Vector((px, y0, 1.8)), Vector((0, 0, -1)))[0]; top = np.array(hit) + (0, 0, .001 + lift * .2); over = [top]
+    ang = .02 + back * 1.50; side = np.array((s * (.126 - .012 * back) * math.cos(ang), -.004 + .124 * math.sin(ang), 1.452))
+    for u in np.linspace(.08, 1, 13):
+        a = u * math.pi / 2; q = np.array((top[0] * (1 - u) + side[0] * math.sin(a), y0 + (side[1] - y0) * (u ** 1.35), side[2] + (top[2] - side[2]) * math.cos(a) ** .9))
+        if back < .26:
+            fx, fz = np.interp(u, np.linspace(0, 1, 5), [k[0] for k in FRONT]), np.interp(u, np.linspace(0, 1, 5), [k[1] for k in FRONT]); h = scalp.ray_cast(Vector((s * fx + PART * (1 - u), -.4, fz)), Vector((0, 1, 0)))[0]
+            if h is not None: k = (1 - back / .26) ** 1.1 * smooth((1.02 - u) / .40); q = q * (1 - k) + np.array(h) * k
+        over.append(out_of_head(q, .007 + lift * (.35 + .65 * u) + .021 * math.sin(min(1, u ** 1.25) * math.pi) ** 1.2 + .012 * u ** 1.5))
+    return over
+def curl(s, back, lift, length, amp, turns, phase, width, thick, sides=8, seg=38, wide=1.0, tip=.20, shade=None):
+    """One lock: smooth over the crown, then a spring around a core line that falls over the shoulder."""
+    lift += rng.uniform(0, .0045); pts = crown(s, back, lift); e = pts[-1]; out = np.array((e[0] * 1.15, e[1], 0)); out /= np.linalg.norm(out) + 1e-9; along = np.array((-out[1], out[0], 0)) * s; n_ = 40
     for i in range(1, n_ + 1):
-        v = i / n_; swell = (.074 if s < 0 else .092) * math.sin(min(1, v * 1.35) * math.pi / 2) - .024 * v ** 3; fall = -.060 * v * max(0, 1 - back / .5) if s < 0 else .026 * v * max(0, 1 - back)
-        q = e + out * swell + np.array((0, fall, -length * v)); amp = wave * min(1, max(0, v - .04) * 3)
-        q = q + along * amp * math.sin(v * 6.283 * turns + ph) + out * amp * .7 * math.cos(v * 6.283 * turns + ph)
-        if q[2] > 1.30 and q[1] < -.02: q[0] = s * max(abs(q[0]), .098)   # keep the face clear
-        q = out_of_head(q, .006 + layer) if q[2] > 1.36 else out_of_body(q, .010 + layer)
-        pts.append(q)
-    lock(pts, width, thick, rng.uniform(.1, 1), sides=sides)
+        v = i / n_; front = max(0, 1 - back / .55); body = (.066 + .018 * front) * math.sin(min(1, v * 1.35) * math.pi / 2) - (.026 + .070 * front) * v ** 2.2
+        q = e + out * body + np.array((0, -.118 * front * smooth(v * 1.35), -length * v)); a = amp * smooth((v + .10) * 4) * (1 - .15 * v) * wide; w = 6.2832 * turns * v ** .92 + phase
+        sideways = abs(out[0]) ** 1.5; q = q + along * a * (1 - .55 * sideways) * math.sin(w) + out * a * (.50 + .55 * sideways) * math.cos(w)   # the waves swing where the player sees them
+        if q[2] > 1.29 and q[1] < -.015: q[0] = s * max(abs(q[0]), .104 + .06 * max(0, 1.42 - q[2]))   # keep the face clear
+        pts.append(out_of_head(q, .006 + lift) if q[2] > 1.36 else out_of_body(q, .012 + lift))
+    lock(pts, width, thick, rng.uniform(.15, .95) if shade is None else shade, seg=seg, sides=sides, tip=tip, swell_=.55, root=.75 if sides == 8 else -.35)
 for s in (1, -1):
-    L_ = .375 if s < 0 else .335
-    for i, b in enumerate(np.linspace(0, 1.0, 12)): strand(s, b, .000, L_ - .02 + .02 * math.sin(i * 2.1), .026, .038, .012)                      # smooth body of the hair
-    for i, b in enumerate(np.linspace(.0, .98, 15)): strand(s, b, .008, L_ + .025 * math.sin(i * 1.7 + s), .038, .026, .0100, 2.3 + .3 * math.sin(i * 2.6), .6)    # waves on top
-    for i, b in enumerate(np.linspace(.03, .92, 12)): strand(s, b, .016, L_ - .05 + .05 * (i % 3) / 2, .042, .0135, .0070, 2.7 + .3 * math.sin(i * 1.9), .9, 6)     # thin loose waves
-def loose(s, x, y, z, length):  # a thin tendril in front of the ear
-    pts = [out_of_head((s * (x + .010 * math.sin(v * 7) * v), y + .012 * math.sin(v * 9 + 1) * v, z - length * v), .005) if z - length * v > 1.36 else np.array((s * (x + .008 + .010 * math.sin(v * 7) * v), y + .012 * math.sin(v * 9 + 1) * v, z - length * v)) for v in np.linspace(0, 1, 18)]; lock(pts, .0065, .0042, .6, sides=6, tip=.1)
-loose(1, .092, -.052, 1.500, .165); loose(1, .094, -.040, 1.500, .120)
+    for g, b in enumerate((0, .055, .11, .17, .235, .305, .38, .46, .55, .65, .76, .88, 1)):
+        L_ = .335 + .022 * math.sin(g * 2.3 + s) - .03 * b; ph = g * .55 + (0 if s > 0 else 1.7); tn = 3.1 + .25 * math.sin(g * 1.9); am = .0310 - .006 * b; sh = rng.uniform(.2, .8)
+        curl(s, b, .000, L_ - .015, am, tn, ph, .026, .0150, shade=.25 + sh * .4)                                        # the heart of the curl
+        for k, (dl, dp, w_) in enumerate(((.007, .16, 1.10), (.011, -.22, 1.20), (.015, .40, 1.28), (.018, -.55, 1.35))): curl(s, min(1, max(0, b + (k - 1.5) * .018)), dl, L_ + rng.uniform(-.02, .02), am, tn, ph + dp, .0145, .0085, 7, 38, w_ * .9, shade=sh + rng.uniform(-.1, .2))
+        for k in range(1): curl(s, min(1, max(0, b + rng.uniform(-.04, .04))), .019, L_ + rng.uniform(-.05, .015), am, tn + rng.uniform(-.2, .3), ph + rng.uniform(-.9, 1.3), .0055, .0042, 5, 36, 1.35, .05)   # loose strands
 hair = add('Kf_hair', VS, FC, np.array(CC), .42)
 uvl = hair.data.uv_layers.new(name='UVMap'); lv_ = np.empty(len(hair.data.loops), int); hair.data.loops.foreach_get('vertex_index', lv_); uvl.data.foreach_set('uv', np.array(UV, np.float32)[lv_].ravel())
 # a cap under the locks so the scalp never shows
@@ -87,13 +87,13 @@ def shell(name, keep, gap, color, rough, steps=0, shade=None, edge_steps=0, snap
 shell('Kf_haircap', cap, .006, DEEP * 1.3, .6)
 # --- black tank top with a scooped neck, dark jeans, white sneakers
 X, Y, Z = C.T; ax = np.abs(X)
-NW, NH, NT = .076, .100, 1.295  # the neckline: a round scoop
+NW, NH, NT = .0795, .100, 1.295  # the neckline: a round scoop
 neck = np.where(ax < NW, np.where(Y < -.01, NT - NH * np.clip(1 - (ax / NW) ** 2.7, 0, 1) ** (1 / 2.7), 1.235 + .06 * (ax / NW) ** 3), 9)
 def in_top(v): return .90 < Z[v] < min(neck[v], 1.300) and ax[v] < (.140 if Z[v] < 1.165 else .140 - (Z[v] - 1.165) * .22)
 top_f = [f for f in faces if sum(in_top(v) for v in f) >= 3 and max(ax[v] for v in f) < .172]
 def scoop(V, onrim):
     q = (np.abs(V[:, 0] / NW) ** 2.7 + np.abs((V[:, 2] - NT) / NH) ** 2.7) ** (1 / 2.7); m = onrim & (V[:, 1] < -.01) & (V[:, 2] < NT - .008) & (np.abs(V[:, 0]) < .098) & (q > .4) & (q < 1.45) & (V[:, 2] > 1.12); V[m, 0] /= q[m]; V[m, 2] = NT + (V[m, 2] - NT) / q[m]; return V
-BLACK = srgb('#1d1c20'); shell('Kf_top', top_f, lambda V: .0095 + .006 * np.clip((.98 - V[:, 2]) / .06, 0, 1), BLACK, .8, 3, lambda V, c: c * (1 + .5 * np.clip((V[:, 2:3] - .9) / .4, 0, 1)), 14, scoop)
+BLACK = srgb('#29282d'); shell('Kf_top', top_f, lambda V: .0095 + .006 * np.clip((.98 - V[:, 2]) / .06, 0, 1), BLACK, .8, 3, lambda V, c: c * (1 + .5 * np.clip((V[:, 2:3] - .9) / .4, 0, 1)), 14, scoop)
 def in_jeans(v): return .055 < Z[v] < .955 and not (ax[v] > .19 and Z[v] > .60)
 hand = lambda f: any(fs_ in range(256, 300) for fs_ in ())
 leg_ids = None

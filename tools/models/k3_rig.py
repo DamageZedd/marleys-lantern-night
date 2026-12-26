@@ -42,6 +42,7 @@ parts = [o for o in S.objects if o.name.startswith('Kf_')]
 # soft shadows where parts touch, stored in the colors
 VV, FF = [], []
 for o in parts:
+    if o.name.startswith(('Kf_brow', 'Kf_lash')): continue  # these move with the face and must leave no mark
     b = len(VV); VV += [o.location + v.co for v in o.data.vertices]; FF += [tuple(b + i for i in p.vertices) for p in o.data.polygons]
 tree = BVHTree.FromPolygons(VV, FF); rng = np.random.default_rng(1); D = rng.normal(size=(20, 3)); D /= np.linalg.norm(D, axis=1, keepdims=True)
 for o in parts:
@@ -53,7 +54,7 @@ for o in parts:
                 q = Vector(d); q = q if q.dot(n) > 0 else -q
                 if tree.ray_cast(p, q, .10)[0]: hit += 1
             ao[v.index] = 1 - hit / len(D)
-        low = .86 if kind.startswith('hair') else .5; ao = low + (1 - low) * np.clip(ao * 1.15, 0, 1)
+        low = .84 if kind.startswith('hair') else .5; ao = low + (1 - low) * np.clip(ao * 1.15, 0, 1)
     if kind.startswith('teeth'): ao = np.array([1 - .55 * min(1, (abs(v.co.x) / .04) ** 3) for v in m.vertices])
     lv = np.empty(len(m.loops), int); m.loops.foreach_get('vertex_index', lv); a = m.attributes['Col']; c = np.empty(len(lv) * 4, np.float32); a.data.foreach_get('color', c); c = c.reshape(-1, 4); f = ao[lv][:, None]
     c[:, :3] *= f if not kind.startswith(('body', 'face')) else np.stack([f[:, 0] ** .72, f[:, 0], f[:, 0] ** 1.1], 1); a.data.foreach_set('color', c.ravel())
@@ -108,7 +109,7 @@ UP, IN, DOWN = (0, -.15, 1), (-1, 0, 0), (0, 0, -1)
 pose('rest', [(.045, -.225, 1.083), (.085, -.250, 1.083)], [(.30, -.02, 1.02)] * 2, [(-.75, -.55, -.02), (-.55, -.8, -.02)], [DOWN] * 2, .04, (-.33, 0, .05))
 pose('clapA', [(.028, -.225, 1.225)] * 2, [(.32, -.05, 1.0)] * 2, [(-.12, -.45, .9)] * 2, [IN] * 2, -.02, (-.30, .06, .03))
 pose('clapB', [(.100, -.215, 1.235)] * 2, [(.34, -.05, 1.0)] * 2, [(.10, -.45, .9)] * 2, [(-1, -.1, 0)] * 2, -.02, (-.30, .03, .03))
-pose('worry', [(.112, -.112, 1.262)] * 2, [(.24, -.16, 1.0)] * 2, [(-.10, .02, 1)] * 2, [(-.9, .42, 0)] * 2, .04, (-.24, 0, .04))
+pose('worry', [(.116, -.122, 1.258)] * 2, [(.24, -.16, 1.0)] * 2, [(-.10, .02, 1)] * 2, [(-.9, .42, 0)] * 2, .04, (-.24, 0, .04))
 k1['bpy'].app.driver_namespace['pose_set'] = lambda n: setattr(rig.animation_data, 'action', bpy.data.actions['K_' + n])
 def face(n):
     for kb in body.data.shape_keys.key_blocks[1:]: kb.value = 1.0 if kb.name == n else 0
