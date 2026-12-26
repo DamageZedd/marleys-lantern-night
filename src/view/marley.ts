@@ -99,7 +99,7 @@ export class Cast {
         look.color.set('#f1c7aa');
         glowSoftly(look, '#ff8a5c', 0.28, 0.16);
       } else if (look.name === 'K_hair') {
-        look.color.setRGB(1.75, 1.45, 1.25);
+        look.color.setRGB(2.2, 2.0, 1.85);
         glowSoftly(look, '#ffb070', 0.3, 0.3);
       }
       else if (look.name !== 'K_cloth') glowSoftly(look, '#ffffff', 0, 0.35);

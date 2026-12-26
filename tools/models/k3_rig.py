@@ -11,7 +11,7 @@ X, Y, Z = C.T
 def mid(x, z, r=.05):  # the middle of an arm or leg near a point
     m = (np.abs(X - x) < r) & (np.abs(Z - z) < .03); return np.array((x, (Y[m].min() + Y[m].max()) / 2, z))
 arm = C[(X > .12) & (Z < 1.3) & (Z > .74) & (X + (Z - .75) * .0 > .16)]
-sh, el, wr = mid(.125, 1.262), mid(.235, 1.075), mid(.312, .915, .04); tip = C[(X > .22) & (Z > .6)][np.argmin(C[(X > .22) & (Z > .6)][:, 2])]
+sh, el, wr = mid(.137, 1.262), mid(.247, 1.075), mid(.324, .915, .04); tip = C[(X > .22) & (Z > .6)][np.argmin(C[(X > .22) & (Z > .6)][:, 2])]
 handv = C[(X > .27) & (Z < wr[2]) & (Z > .6)]; hd = tip - wr; hd /= np.linalg.norm(hd); _, _, pc = np.linalg.svd(handv - handv.mean(0)); palm = pc[2] * (-1 if pc[2][0] > 0 else 1)
 print('joints', sh.round(3), el.round(3), wr.round(3), tip.round(3), 'palm', palm.round(2))
 J = {'hips': ((0, .01, .86), (0, .01, .97), None), 'spine': ((0, .01, .97), (0, .015, 1.12), 'hips'), 'chest': ((0, .015, 1.12), (0, .02, 1.29), 'spine'), 'neck': ((0, .02, 1.29), (0, .005, 1.36), 'chest'), 'head': ((0, .005, 1.36), (0, 0, 1.62), 'neck')}
@@ -120,7 +120,7 @@ for a in ('rest', 'clapA', 'clapB', 'worry'):
     t = rig.animation_data.nla_tracks.new(); t.name = a; act = bpy.data.actions['K_' + a]; st = t.strips.new(a, 1, act); st.name = a; t.mute = False
 for o in vl.objects: o.select_set(o in (rig, body))
 vl.objects.active = body; body.data.color_attributes.active_color_name = 'Col'; body.data.color_attributes.render_color_index = body.data.color_attributes.find('Col'); face('')
-bpy.ops.export_scene.gltf(filepath='C:/ModelLab/out/kaitlyn_full.glb', export_format='GLB', use_selection=True, use_active_scene=True, export_animations=True, export_animation_mode='NLA_TRACKS', export_morph=True, export_morph_normal=False, export_try_sparse_sk=True, export_try_omit_sparse_sk=True, export_vertex_color='ACTIVE', export_yup=True, export_apply=False, export_attributes=False, export_texcoords=True, export_image_format='NONE', export_meshopt_compression_enable=True, export_force_sampling=False, export_optimize_animation_size=True)
+bpy.ops.export_scene.gltf(filepath='C:/ModelLab/out/kaitlyn_full.glb', export_format='GLB', use_selection=True, use_active_scene=True, export_animations=True, export_animation_mode='NLA_TRACKS', export_morph=True, export_morph_normal=True, export_try_sparse_sk=True, export_try_omit_sparse_sk=True, export_vertex_color='ACTIVE', export_yup=True, export_apply=False, export_attributes=False, export_texcoords=True, export_image_format='NONE', export_meshopt_compression_enable=True, export_force_sampling=False, export_optimize_animation_size=True)
 import os; print('exported', os.path.getsize('C:/ModelLab/out/kaitlyn_full.glb') // 1024, 'KB')
 for t in rig.animation_data.nla_tracks: t.mute = True
 bpy.ops.wm.save_as_mainfile(filepath='C:/ModelLab/build/kaitlyn.blend', copy=True)
