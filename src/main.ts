@@ -116,6 +116,7 @@ async function start(): Promise<void> {
   flies.spotColor = (id) => current.town.spots[id].color;
   flies.tail = (i, target) => cast.tail(i, target);
   jars.hitBoxes.forEach((box, column) => stage.addTarget(box, { column }));
+  stage.board = village.grip;
 
   const playback = new Playback(show);
   ui = new Ui({
@@ -261,6 +262,9 @@ async function start(): Promise<void> {
         teach('wait', 'No lantern for them yet, so they wait on a branch.');
         if (waiting.length === BRANCHES - 1) teach('full', 'Careful! Only one branch is left. Look for a jar that sets them free.');
         break;
+      case 'move':
+        showWaiting(waiting.map((g) => (g.slot === event.from ? { ...g, slot: event.slot } : g)));
+        break;
       case 'win':
         finish();
         break;
@@ -343,7 +347,7 @@ async function start(): Promise<void> {
     else if (number === 4) teach('peek', 'Not sure? Hold a jar to peek at where its fireflies go.', 6000);
     else if (number === 2) teach('color', 'Fireflies only light lanterns of their own color.', 5000);
     else if (number === 3) teach('wires', 'Light travels along the wires. Tap a lantern to see what it is linked to.', 6500);
-    else if (number >= 5 && !settings.seen.includes('spin')) teach('spin', 'Drag sideways to turn the village all the way around.', 5000);
+    else if (number >= 5 && !settings.seen.includes('spin')) teach('spin', 'Drag the village to turn it all the way around. Drag anywhere else to look around the room.', 6000);
     else teach('outward', 'Light starts at the golden lantern in the middle and spreads outward. Shining lanterns can be lit next.', 6500);
   }
 
@@ -710,7 +714,7 @@ async function start(): Promise<void> {
     const free = quiet && !settings.reducedMotion && !stage.focused && !presenting;
     if (!free && !playback.idle) return;
     if (!free) cast.behave();
-    const act = mischief.update(dt, free && cast.calm);
+    const act = mischief.update(dt, free && cast.calm, cast.busy);
     if (!act) return;
     const corks = [0, 1, 2].filter((column) => jars.hasJar(column));
     if (act !== 'cork') cast.misbehave(act);
@@ -736,6 +740,8 @@ async function start(): Promise<void> {
     playback.update(dt);
     flies.showFlights(playback.flights());
     stage.setGlow(village.share);
+    cast.roam = settings.reducedMotion || camera.open ? 'none' : stage.focused || presenting ? 'small' : 'all';
+    cast.watch = flies.lead;
     cast.update(dt);
     turntable.update(dt);
     village.setTurn(turntable.angle, turntable.size);

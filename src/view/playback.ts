@@ -51,12 +51,14 @@ export class Playback {
     for (const event of events) {
       let arrives = Math.max(now, this.last);
       let leaves = arrives;
-      if (event.type === 'land' || event.type === 'park') {
+      if (event.type === 'land' || event.type === 'park' || event.type === 'move') {
         const chain = event.type === 'land' ? event.chain : 0;
         leaves = now + TIP_MS + GAP_MS * flyers++ + CHAIN_PAUSE_MS * chain;
         // Fireflies on a branch may still be on their way there from an earlier tap.
-        if (event.type === 'land' && event.from !== 'jar') leaves = Math.max(leaves, before);
+        if (event.type === 'move' || (event.type === 'land' && event.from !== 'jar')) leaves = Math.max(leaves, before);
         arrives = Math.max(leaves + FLIGHT_MS, this.last + GAP_MS);
+        // The branch must be empty before anyone else flies there.
+        if (event.type === 'move') arrives = Math.max(arrives, this.last + FLIGHT_MS * 0.6);
         leaves = arrives - FLIGHT_MS;
         this.last = arrives;
       } else if (event.type === 'lose') {
@@ -79,6 +81,7 @@ export class Playback {
       if (leaves > this.time) continue;
       const progress = (this.time - leaves) / FLIGHT_MS;
       if (event.type === 'land') flights.push({ event, column, from: event.from, to: { spot: event.spot }, progress });
+      else if (event.type === 'move') flights.push({ event, column, from: event.from, to: { slot: event.slot }, progress });
       else if (event.type === 'park') flights.push({ event, column, from: 'jar', to: { slot: event.slot }, progress });
     }
     return flights;

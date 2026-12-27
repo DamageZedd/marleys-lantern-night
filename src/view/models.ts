@@ -72,6 +72,8 @@ export interface Actor {
   poses: Record<string, Map<string, Quaternion>>;
   /** How far the hips move in each pose. */
   lifts: Record<string, Vector3>;
+  /** Marley only: the picture of his tufts of hair. */
+  tufts?: Texture;
 }
 
 /** `strandsOf` names the material that gets the fine strand pictures: hair or fur. */
@@ -106,6 +108,8 @@ async function readActor(file: string, strandsOf: string, pictures: string): Pro
     look.map.flipY = false;
     look.map.anisotropy = 4;
   }
+  const tufts = faces.length ? await textures.loadAsync('models/tufts.webp') : undefined;
+  if (tufts) Object.assign(tufts, { flipY: false, colorSpace: SRGBColorSpace });
   const poses: Actor['poses'] = {};
   const lifts: Actor['lifts'] = {};
   for (const clip of animations) {
@@ -115,7 +119,7 @@ async function readActor(file: string, strandsOf: string, pictures: string): Pro
     const lift = clip.tracks.find((t) => t.name === 'hips.position');
     lifts[clip.name] = lift ? new Vector3().fromArray(lift.values) : (bones.get('hips')?.position.clone() ?? new Vector3());
   }
-  return { root: scene, meshes, bones, poses, lifts };
+  return { root: scene, meshes, bones, poses, lifts, tufts };
 }
 
 export async function loadModels(progress: (done: number) => void): Promise<{ models: Models; kaitlyn: Actor; marley: Actor; furniture: Object3D }> {

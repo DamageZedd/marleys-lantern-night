@@ -80,12 +80,22 @@ export function tap(
   }
 
   const columns = state.columns.map((jars, i) => (i === column ? jars.slice(1) : jars));
+  const freeSlot = (): number => {
+    let slot = 0;
+    while (waiting.some((g) => g.slot === slot)) slot++;
+    return slot;
+  };
+  const onTail = waiting.find((g) => g.slot === TAIL_SLOT);
+  if (onTail && freeSlot() < TAIL_SLOT) {
+    onTail.slot = freeSlot();
+    events.push({ type: 'move', from: TAIL_SLOT, slot: onTail.slot, color: onTail.color, count: onTail.count });
+  }
+
   let { usedTail } = state;
   let status: GameState['status'] = 'playing';
 
   if (poured.count > 0) {
-    let slot = 0;
-    while (waiting.some((g) => g.slot === slot)) slot++;
+    const slot = freeSlot();
     if (slot > TAIL_SLOT) {
       status = 'lost';
       events.push({ type: 'lose' });

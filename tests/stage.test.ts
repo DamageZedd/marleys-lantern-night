@@ -1,7 +1,7 @@
 import { PerspectiveCamera, Vector3 } from 'three';
 import { expect, test } from 'vitest';
 import { JAR_X, JAR_Z } from '../src/view/jarsView.ts';
-import { fitCamera, FRAME, placeCamera } from '../src/view/stage.ts';
+import { fitCamera, FRAME, placeCamera, swing } from '../src/view/stage.ts';
 
 const PHONES: [number, number][] = [[320, 568], [360, 720], [360, 800], [390, 844], [412, 915], [768, 1024]];
 
@@ -26,4 +26,15 @@ test('jars are at least 64 pixels wide to tap on a 390 pixel phone and do not ov
   const edge = (x: number) => seen([x, 1, JAR_Z], 390, 844, 110, 48).x;
   for (const x of JAR_X) expect(edge(x + 1.5) - edge(x - 1.5)).toBeGreaterThanOrEqual(64);
   expect(JAR_X[1] - JAR_X[0]).toBeGreaterThanOrEqual(3.1);
+});
+
+test('the camera swings with the finger and stops before the edge of the room', () => {
+  let at = { yaw: 0, pitch: 0 };
+  at = swing(at, -50, 20);
+  expect(at.yaw).toBeCloseTo(0.2);
+  expect(at.pitch).toBeCloseTo(0.04);
+  for (let i = 0; i < 50; i++) at = swing(at, -50, 50);
+  expect(at).toEqual({ yaw: 0.42, pitch: 0.16 });
+  // It turns back at once, however far the finger went past the end.
+  expect(swing(at, 50, 0).yaw).toBeCloseTo(0.22);
 });

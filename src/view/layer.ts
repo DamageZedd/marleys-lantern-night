@@ -1,5 +1,5 @@
 /** The middle of Marley's neck, and the direction the neck points, as collars are built. */
-const NECK = { y: 1.005, z: 0.52, up: 0.867, forward: 0.498 };
+const NECK = { y: 0.989, z: 0.517, up: 0.867, forward: 0.498 };
 const TURNS = 72;
 const ROWS = 40;
 const ROW = 0.014;

@@ -26,7 +26,7 @@ Open the downloaded `.apk` file on the phone. Android asks once to allow install
 - Fireflies with nowhere to go wait on one of three branches. New light can free them and start a chain.
 - When the branches are full, the next group sits on Marley's tail. One more group after that, and the town goes dark.
 - Levels never end. Each one is a new village with one more house than the last, up to 80, on a bigger and bigger table, with up to 130 lanterns in six colors.
-- Pinch to zoom in on the village. Drag sideways to turn the village all the way around, and tap the button at the top to go back. The season changes every five levels.
+- Pinch to zoom in on the village. Drag the village to turn it all the way around, and tap the button at the top to go back. Drag anywhere else to swing the camera. The season changes every five levels.
 - Paws: 1 for finishing, 2 for never using the tail, 3 for never having more than two groups waiting.
 - Light starts at the golden lantern in the middle and spreads outward. Shining lanterns can be lit next.
 - Winning earns coins. A gift box costs 30 and holds a random hat, collar, outfit or pair of shoes for Marley, out of 400. Doubles sell for 15.

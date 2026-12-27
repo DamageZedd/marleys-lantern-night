@@ -7,6 +7,7 @@ import type { Worn } from '../game/wardrobe.ts';
 import { Fur } from './fur.ts';
 import { layOver } from './layer.ts';
 import type { Actor } from './models.ts';
+import { rehang } from './skull.ts';
 
 const PATTERNS: Pattern[] = ['plain', 'stripes', 'dots', 'plaid', 'hearts', 'stars', 'zigzag', 'leopard', 'flowers', 'checks', 'rainbow', 'galaxy'];
 /** Lays the pattern flat around each kind of clothing. The model faces +z, and y points up. */
@@ -168,11 +169,16 @@ export class Dresser {
   private on = new Map<Slot, { id: string; over: string | undefined; mesh: SkinnedMesh }>();
   private wish = 0;
   private body: SkinnedMesh;
+  /** The part of him that clothes lie on. */
+  private skin: BufferGeometry;
 
   constructor(marley: Actor) {
     this.marley = marley;
     this.body = marley.meshes.find(isSkinned)!;
-    this.fur = new Fur(marley.meshes.filter(isSkinned));
+    this.skin = marley.meshes.find((m) => (m.material as MeshStandardMaterial).name === 'M_fur')!.geometry;
+    const bones = this.body.skeleton.bones.map((b) => b.name);
+    for (const { geometry, material } of marley.meshes) if (/^M_(fur|face)$/.test((material as MeshStandardMaterial).name)) rehang(geometry, bones);
+    this.fur = new Fur(marley.meshes.filter(isSkinned), marley.tufts!);
   }
 
   /** Changes into these clothes. A newer wish always wins over a slow download. */
@@ -208,6 +214,9 @@ export class Dresser {
     let model = this.shapes.get(name);
     if (!model) {
       model = readWear(name, (bone) => this.body.skeleton.bones.findIndex((b) => b.name === bone));
+      // Clothes hang on the same bones as the fur below them. Hats sit on the skull and shoes on the paws.
+      const { slot } = BY_ID.get(name)!;
+      if (slot === 'collar' || slot === 'outfit') model = model.then((wear) => (rehang(wear.geometry, this.body.skeleton.bones.map((b) => b.name), { charms: slot === 'collar', over: this.skin }), wear));
       model.catch(() => this.shapes.delete(name)); // Try again next time.
       this.shapes.set(name, model);
       // A few recent ones stay in memory; the rest are read again when they are worn.

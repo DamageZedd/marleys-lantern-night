@@ -1,5 +1,10 @@
-import { Color, Euler, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, Quaternion, SphereGeometry, Vector3 } from 'three';
+import { Euler, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, Quaternion, SphereGeometry, Vector2, Vector3 } from 'three';
 import type { SkinnedMesh } from 'three';
+import { EYES, likeCatEye, likeNose, likeSkinUnderFur } from './cat.ts';
+import { shareTurn } from './skull.ts';
+import { Habits, LASTS_MS } from './habits.ts';
+import type { Habit } from './habits.ts';
+import { Spring } from './spring.ts';
 import { TABLE_BACK } from './growth.ts';
 import { JAR_X, JAR_Z } from './jarsView.ts';
 import type { Actor } from './models.ts';
@@ -8,12 +13,13 @@ import type { Act } from './mischief.ts';
 import { Route, SWAT_HEADING } from './route.ts';
 import type { Moment } from './route.ts';
 import type { Stage } from './stage.ts';
+import { likeEye, likeGloss, likeHair, likeSkin } from './people.ts';
 import { glowTexture } from './symbols.ts';
 
 export type Mood = 'idle' | 'worried' | 'wow' | 'pet' | 'yawn' | 'happy';
 
 /** Moods that end by themselves. */
-const LASTS: Partial<Record<Mood, number>> = { wow: 1500, pet: 1200 };
+const LASTS: Partial<Record<Mood, number>> = { wow: 1500, pet: 2600 };
 const HOLDS: Mood[] = ['yawn', 'happy'];
 
 /** Decides the next mood. `rest` is the mood to fall back to: idle, or worried while the tail is full. */
@@ -33,8 +39,6 @@ export function blink(t: number): number {
   if (t <= 0 || t >= 1) return 0;
   return t < 0.3 ? ease(t / 0.3) : t < 0.5 ? 1 : ease((1 - t) / 0.5);
 }
-/** Marley's eyelids: 0 is wide open, 1 is shut. Read by the shader of his face. */
-const LIDS = { value: 0 };
 
 type Face = 'smile' | 'wow' | 'worry';
 /** Kaitlyn is modeled in meters. This is one meter in the scene. */
@@ -43,9 +47,11 @@ const ROUGHNESS: Record<string, number> = { K_skin: 0.62, K_hair: 0.5, K_eye: 0.
 
 export const HOME = { x: 3.75, z: -3.75 };
 const FACE_JARS = -0.36;
-const SPLAY = -0.42;
 /** One unit of Marley's model, in the scene. A little smaller near the jars, where the camera is closest. */
 const CAT_SCALE = 3.05;
+/** One full round of the walk: how many poses, and how far he gets in his own size. */
+const WALK_POSES = 8;
+const STRIDE = 0.68;
 /** Where Marley stands to swat each jar: behind it and to its left. */
 const BESIDE = JAR_X.map((x) => ({ x: Math.max(-3.05, x - 1.05), z: JAR_Z - 2.15 }));
 /** Marley's favorite bed: the middle of the village, on top of the roofs. */
@@ -55,11 +61,28 @@ const CHASE_MS = 2700;
 const PLAY_MS = 5600;
 const PROUD_MS = 3200;
 /** Between his teeth, in the shape of Marley's model. */
-const TEETH = new Vector3(0, 1.045, 0.93);
+const TEETH = new Vector3(0, 1.0475, 0.9091);
 /** When he bats at the firefly, in milliseconds from the start. */
 const BATS = [1300, 2350, 3300];
 /** Fireflies sit on the last bones of the tail. */
 const PERCHES: [string, number][] = [['tail5', 0.13], ['tail4', 0.05], ['tail3', 0.02], ['tail5', 0.03], ['tail4', 0.12], ['tail3', 0.1]];
+
+/** Everything loose on him follows the body like something with weight: swings in a second, and how soon it settles. */
+const LOOSE: [string, string, number, number][] = [
+  ['neck', 'chest', 5, 0.95], ['head', 'neck', 4.2, 0.72], ['earL', 'head', 7, 0.32], ['earR', 'head', 7, 0.32],
+  ['tail0', 'hips', 3, 0.75], ['tail1', 'tail0', 2.6, 0.6], ['tail2', 'tail1', 2.3, 0.5], ['tail3', 'tail2', 2, 0.45], ['tail4', 'tail3', 1.8, 0.4], ['tail5', 'tail4', 1.7, 0.36],
+];
+/** No joint bends further than this away from its pose. */
+const MOST_SWING = 0.8;
+const UP = new Vector3(0, 1, 0);
+/** What a cat at home likes to look at: the player, Kaitlyn, the jars, the village and the window. */
+const SIGHTS = [new Vector3(0, 9, 13), new Vector3(0, 9, 13), new Vector3(-2.8, 4.4, -5.2), new Vector3(-2, 1, 6), new Vector3(2.5, 1, 6), new Vector3(0, 1, 0), new Vector3(8, 6.5, -8)];
+/** How long he wiggles before he pounces. */
+const STALK_MS = 1150;
+
+const clamp = (v: number, a: number, b: number): number => Math.min(b, Math.max(a, v));
+/** Rises from 0 to 1 between two times. */
+const ramp = (t: number, from: number, to: number): number => ease(clamp((t - from) / (to - from), 0, 1));
 
 /** Kaitlyn and Marley at the table, as real 3D models. */
 export class Cast {
@@ -87,13 +110,32 @@ export class Cast {
   private extra = new Quaternion();
   private angles = new Euler();
   private gaze = 0;
+  private nod = 0;
+  private roll = 0;
+  private habits = new Habits();
+  private habitAge = 0;
+  private sightAt = SIGHTS[0];
+  private side = 1;
+  private springs = new Map(LOOSE.map(([name, , quick, damping]) => [name, new Spring(quick, damping)]));
+  private ears = [{ wait: 900, turn: 0, flick: 0 }, { wait: 1700, turn: 0, flick: 0 }];
+  private tipFlick = 0;
+  private bounce = 0;
+  private bounceSpeed = 0;
+  private wasLeaping = false;
+  private frames = new Map<string, Quaternion>();
+  /** 'all' lets him wash, stretch and loaf; 'small' keeps him in his place; 'none' keeps him still. */
+  roam: 'all' | 'small' | 'none' = 'all';
+  /** Something that flies past, for him to follow with his eyes, or null. */
+  watch: Vector3 | null = null;
   private catBlink = 2600;
   private size = 1;
   /** What Marley is up to by himself. */
-  private act: { kind: Act; column: number; age: number; stage: 'going' | 'doing' | 'back' } | null = null;
+  private act: { kind: Act; column: number; age: number; stage: 'stalking' | 'going' | 'doing' | 'back' } | null = null;
   /** How much longer Kaitlyn cannot believe it. */
   private amazed = 0;
   private toTeeth = new Vector3();
+  private sight = new Vector2();
+  private heed = new Vector2();
   /** The firefly Marley plays with, or null. */
   visitor: Vector3 | null = null;
   /** Marley pulls the cork off a jar, or lets it go again. */
@@ -112,8 +154,9 @@ export class Cast {
       look.metalness = 0;
       look.roughness = 0.5;
       look.envMapIntensity = 1.1;
-      // Black fur needs a soft edge of light to stand out at night.
-      glowSoftly(look, '#8fa2ea', look.name === 'M_face' ? 0.45 : 1.2, 0.6, look.name === 'M_face');
+      if (look.name === 'M_eye') likeCatEye(look);
+      else if (look.name === 'M_nose') likeNose(look);
+      else if (look.name !== 'M_whisk') likeSkinUnderFur(look, look.name === 'M_face');
     }
     this.dresser = new Dresser(marley);
     const contact = new Mesh(new PlaneGeometry(1.5, 1.9).rotateX(-Math.PI / 2), new MeshBasicMaterial({ map: glowTexture(), color: '#140703', transparent: true, depthWrite: false }));
@@ -134,14 +177,13 @@ export class Cast {
       look.envMapIntensity = look.name === 'K_eye' ? 2.2 : 0.7;
       // Warm evening tones: the room's light is cool and bright, and would wash her out.
       if (look.name === 'K_skin') {
-        look.color.set('#efcdc0');
+        look.color.set('#efd2c8');
         likeSkin(look);
       } else if (look.name === 'K_hair') {
-        look.color.setRGB(1.62, 1.32, 1.1);
-        look.normalScale.set(0.45, 0.45);
-        likeHair(look);
-      }
-      else if (look.name !== 'K_cloth') glowSoftly(look, '#ffffff', 0, 0.35);
+        look.color.setRGB(1.16, 1.14, 1.1);
+        likeHair(look, mesh.geometry);
+      } else if (look.name === 'K_eye') likeEye(look);
+      else if (look.name === 'K_gloss') likeGloss(look);
     }
     stage.scene.add(kaitlyn.root);
 
@@ -172,6 +214,11 @@ export class Cast {
     return this.act === null && this.mood === 'idle' && this.route.resting;
   }
 
+  /** True while he washes, stretches or loafs. */
+  get busy(): boolean {
+    return this.habits.deep;
+  }
+
   get napping(): boolean {
     return this.act?.kind === 'nap';
   }
@@ -179,8 +226,7 @@ export class Cast {
   /** Lets Marley do something silly. `column` is the jar whose cork he may steal. */
   misbehave(kind: Act, column = 0): void {
     if (!this.calm) return;
-    this.act = { kind, column, age: 0, stage: 'going' };
-    if (kind === 'cork') this.route.visit(BESIDE[column], this.time, 500);
+    this.act = { kind, column, age: 0, stage: kind === 'cork' ? 'stalking' : 'going' };
     if (kind === 'nap') this.route.visit(BED, this.time, NAP_MS);
   }
 
@@ -195,7 +241,7 @@ export class Cast {
     const { act } = this;
     this.act = null;
     this.visitor = null;
-    if (act?.kind === 'cork' && act.stage !== 'going') this.onCork(act.column, false);
+    if (act?.kind === 'cork' && (act.stage === 'doing' || act.stage === 'back')) this.onCork(act.column, false);
   }
 
   /** Where Marley holds things: the place between his teeth, and which way it points. */
@@ -216,10 +262,10 @@ export class Cast {
     if (act.kind === 'chase') {
       // Round and round after his own tail, faster and faster, until he is dizzy.
       const t = Math.min(1, age / CHASE_MS);
-      const step = (age / 95) % 4;
+      const step = (age / 48) % WALK_POSES;
       const whole = Math.floor(step);
       goal.clear();
-      goal.set(`walk${whole}`, 1 - (step - whole)).set(`walk${(whole + 1) % 4}`, step - whole);
+      goal.set(`walk${whole}`, 1 - (step - whole)).set(`walk${(whole + 1) % WALK_POSES}`, step - whole);
       if (t === 1) {
         this.endAct();
         this.request = 'pet';
@@ -238,7 +284,17 @@ export class Cast {
       goal.set('sleep', 1);
       return FACE_JARS;
     }
-    // The cork: a quick paw, then home with the loot.
+    // The cork: he takes aim, his bottom wiggles, and off he goes. A quick paw, then home with the loot.
+    if (act.stage === 'stalking') {
+      const jar = BESIDE[act.column];
+      goal.clear();
+      goal.set('crouch', 1);
+      if (age >= STALK_MS) {
+        act.stage = 'going';
+        this.route.visit(jar, this.time, 500);
+      }
+      return Math.atan2(jar.x - HOME.x, jar.z - HOME.z);
+    }
     if (act.stage === 'going' && !home) {
       act.stage = 'doing';
       act.age = 0;
@@ -275,6 +331,10 @@ export class Cast {
     at.lerp(nose, near);
     at.y += gone * gone * 5;
     at.x -= gone * 1.6;
+    if (age > 2620 && age < BATS[2]) {
+      goal.clear();
+      goal.set('crouch', 1);
+    }
     if (BATS.some((from) => age >= from && age < from + 260)) {
       goal.clear();
       goal.set('swat', 1);
@@ -334,10 +394,9 @@ export class Cast {
       const land = Math.max(0, 1 - Math.abs(t - 0.88) / 0.15);
       goal.set('crouch', crouch).set('land', land).set('leap', Math.max(0, 1 - crouch - land));
     } else if (moment.kind === 'walk') {
-      const step = (moment.walked / 0.62) % 4;
+      const step = ((moment.walked / (STRIDE * CAT_SCALE * this.size)) * WALK_POSES) % WALK_POSES;
       const whole = Math.floor(step);
-      goal.set(`walk${whole}`, 1 - (step - whole)).set(`walk${(whole + 1) % 4}`, step - whole);
-      height += Math.abs(Math.sin(step * Math.PI)) * 0.03;
+      goal.set(`walk${whole}`, 1 - (step - whole)).set(`walk${(whole + 1) % WALK_POSES}`, step - whole);
     } else if (moment.kind === 'swat') {
       goal.set('swat', 1);
     } else if (mood === 'worried') {
@@ -346,10 +405,21 @@ export class Cast {
       this.route.goHome(time);
     } else if (mood === 'yawn') goal.set('sleep', 1);
     else goal.set('sit', 1);
+    const home = moment.kind === 'rest' && this.route.resting;
+    if (this.roam === 'small') this.habits.hush();
+    const habit = this.habits.update(dt, this.roam !== 'none' && this.calm && this.watch === null);
+    if (habit && habit.age < this.habitAge) this.beginHabit();
+    this.habitAge = habit?.age ?? Infinity;
+    if (habit) this.doHabit(habit.kind, habit.age, goal);
+    if (mood === 'pet' && home) {
+      // Kneading: one front paw after the other, as on a soft blanket.
+      const press = Math.sin(this.elapsed / 175) * ramp(this.elapsed, 150, 500);
+      goal.set('sit', 1 - Math.abs(press)).set(press > 0 ? 'kneadL' : 'kneadR', Math.abs(press));
+    }
     if (this.act) heading = this.perform(this.act, dt, moment, goal, heading);
 
     // Poses melt into each other. Fast moves melt faster.
-    const melt = 1 - Math.exp(-dt / (moment.kind === 'rest' ? 130 : moment.kind === 'walk' ? 70 : 32));
+    const melt = 1 - Math.exp(-dt / (moment.kind === 'rest' ? 130 : moment.kind === 'walk' ? 26 : 32));
     for (const name of new Set([...weights.keys(), ...goal.keys()])) {
       const w = (weights.get(name) ?? 0) + ((goal.get(name) ?? 0) - (weights.get(name) ?? 0)) * melt;
       if (w < 0.002) weights.delete(name);
@@ -380,41 +450,183 @@ export class Cast {
       bones.get(name)?.quaternion.multiply(this.extra.setFromEuler(this.angles.set(x, y, z)));
     };
     const still = moment.kind === 'rest' ? 1 : 0;
-    // Sitting, the back feet rest beside the front ones, so shoes have room.
-    const sitting = weights.get('sit') ?? 0;
-    lean('thighL', 0, 0, SPLAY * sitting);
-    lean('thighR', 0, 0, -SPLAY * sitting);
-    const quick = mood === 'happy' ? 2.2 : 1;
-    for (let i = 1; i < 6; i++) lean(`tail${i}`, 0, 0, Math.sin((time / 620) * quick - i * 0.55) * 0.09 * (mood === 'worried' ? 0.35 : 1));
-    lean('chest', Math.sin(time / 850) * 0.014, 0, 0);
-    this.gaze += ((still && mood === 'idle' && Math.sin(time / 2700) > 0.4 ? 0.45 : 0) - this.gaze) * Math.min(1, dt / 300);
-    if (mood !== 'worried') lean('head', mood === 'pet' ? Math.sin(this.elapsed / 150) * 0.1 : 0, this.gaze, mood === 'pet' ? Math.sin(this.elapsed / 210) * 0.16 : 0);
-    const flick = Math.max(0, Math.sin(time / 1900) - 0.985) * 30;
-    lean('earL', 0, 0, flick * Math.sin(time / 28));
+    // The tail is never quite still: a slow wave runs down to the tip, which now and then has ideas of its own.
+    const quick = mood === 'happy' || mood === 'pet' ? 2 : 1;
+    const heavy = mood === 'worried' ? 0.35 : 1;
+    this.tipFlick = Math.max(0, this.tipFlick - dt / 620);
+    const tip = Math.sin(this.tipFlick * Math.PI * 4) * this.tipFlick * 0.8;
+    for (let i = 1; i < 6; i++) lean(`tail${i}`, 0, 0, Math.sin((time / 640) * quick - i * 0.6) * (0.035 + 0.02 * i) * heavy + (i > 3 ? tip : 0));
+    const asleep = goal.has('sleep') || goal.has('loaf');
+    const breath = Math.sin(time / (asleep ? 900 : 620));
+    lean('chest', breath * 0.014, 0, 0);
+    const wiggling = this.act?.stage === 'stalking' ? ramp(this.act.age, 250, 600) : this.act?.kind === 'firefly' && goal.has('crouch') ? 1 : 0;
+    if (wiggling > 0) this.wiggle(Math.sin(time / 48) * 0.15 * wiggling);
+    // The eyes jump to something first. The head comes after them.
+    const heed = this.heed;
+    heed.set(0, 0);
+    let tilt = 0;
+    if (home && mood === 'idle' && this.watch) this.toward(this.watch, heed);
+    else if (habit && (habit.kind === 'look' || habit.kind === 'love' || habit.kind === 'tilt')) {
+      this.toward(this.sightAt, heed);
+      if (habit.kind === 'tilt') tilt = this.side * 0.36 * ramp(habit.age, 120, 420) * (1 - ramp(habit.age, 1600, 2000));
+    }
+    const later = 1 - Math.exp(-dt / 85);
+    this.gaze += (heed.x - this.gaze) * later;
+    this.nod += (-heed.y * 0.8 - this.nod) * later;
+    this.roll += (tilt - this.roll) * later;
+    if (mood === 'pet' && home) {
+      // He pushes his head into the hand.
+      const press = ramp(this.elapsed, 0, 300) * (1 - ramp(this.elapsed, 2200, 2600));
+      lean('head', (0.10 + Math.sin(this.elapsed / 260) * 0.12) * press, Math.sin(this.elapsed / 390) * 0.22 * press, Math.sin(this.elapsed / 390 + 0.7) * 0.26 * press);
+    } else if (mood !== 'worried') {
+      const licking = habit?.kind === 'wash' ? (habit.age < 2600 ? ramp(habit.age, 450, 700) : 0) : 0;
+      lean('head', this.nod + Math.sin(time / 82) * 0.10 * licking, this.gaze, this.roll);
+    }
+    shareTurn(bones.get('neck')!.quaternion, bones.get('head')!.quaternion, poses.stand.get('head')!);
+    // Each ear listens on its own.
+    this.ears.forEach((ear, i) => {
+      ear.wait -= dt;
+      ear.flick = Math.max(0, ear.flick - dt / 260);
+      if (ear.wait < 0) {
+        const what = Math.random();
+        ear.wait = 700 + Math.random() * 2900;
+        if (what < 0.3) ear.flick = 1;
+        else ear.turn = what < 0.6 ? 0 : (what - 0.75) * 2.4;
+      }
+      const out = i === 0 ? 1 : -1;
+      const alert = mood === 'idle' && still ? 1 : 0.3;
+      lean(i === 0 ? 'earL' : 'earR', 0, ear.turn * alert * out, Math.sin(ear.flick * Math.PI * 3) * ear.flick * 0.55 * out);
+    });
     this.catBlink -= dt;
     if (this.catBlink < -BLINK_MS) this.catBlink = 2300 + ((time * 11) % 3100);
-    const shut = (mood === 'yawn' || goal.has('sleep')) && moment.kind === 'rest' ? 1 : mood === 'pet' ? 1 : this.catBlink < 0 ? blink(-this.catBlink / BLINK_MS) : 0;
+    const open = mood === 'worried' || mood === 'wow' ? -0.16 : 0;
+    const shut = (mood === 'yawn' || goal.has('sleep')) && moment.kind === 'rest' ? 1 : mood === 'pet' || mood === 'happy' ? 1 : this.catBlink < 0 ? Math.max(open, blink(-this.catBlink / BLINK_MS)) : open;
+    const drowsy = habit ? this.drowsy(habit.kind, habit.age) : 0;
     // Lids fall fast and never jump.
-    LIDS.value = Math.min(1, LIDS.value + (shut * 1.08 - LIDS.value) * (1 - Math.exp(-dt / 16)));
+    const { lids, smile, look, pupil } = EYES;
+    lids.value = Math.min(1, lids.value + (Math.max(shut, drowsy) * 1.08 - lids.value) * (1 - Math.exp(-dt / (drowsy > shut ? 90 : 16))));
+    smile.value += ((mood === 'happy' || mood === 'pet' ? 1 : habit?.kind === 'love' || habit?.kind === 'wash' ? 0.7 : 0) - smile.value) * (1 - Math.exp(-dt / 60));
+    // His eyes wander a little by themselves, and follow a firefly that comes to play.
+    const slow = 1 - Math.exp(-dt / 28);
+    // Tiny jumps, as real eyes make them.
+    const jump = Math.floor(time / 640);
+    this.sight.set(clamp((heed.x - this.gaze) * 0.45 + this.gaze * 0.10, -0.2, 0.2) + Math.sin(jump * 12.9) * 0.018, clamp((heed.y + this.nod) * 0.3, -0.14, 0.14) + 0.01);
+    if (this.visitor) {
+      const head = bones.get('head')!;
+      this.toTeeth.copy(this.visitor);
+      head.worldToLocal(this.toTeeth).normalize();
+      this.sight.set(Math.max(-0.2, Math.min(0.2, this.toTeeth.x * 0.3)), Math.max(-0.14, Math.min(0.14, this.toTeeth.z * -0.2)));
+    }
+    look.value.lerp(this.sight, slow);
+    const wide = mood === 'worried' || mood === 'wow' || this.act || this.watch || habit?.kind === 'tilt' ? 1 : 0.9;
+    pupil.value += (wide - pupil.value) * (1 - Math.exp(-dt / 260));
 
     if (moment.kind === 'rest' && (mood === 'happy' || mood === 'wow')) height = floor + Math.abs(Math.sin(this.elapsed / 210)) * 0.55 * Math.max(0, 1 - this.elapsed / 2600);
     const turnBy = Math.atan2(Math.sin(heading - this.yaw), Math.cos(heading - this.yaw));
     this.yaw += turnBy * (1 - Math.exp(-dt / (moment.kind === 'rest' ? 160 : 55)));
+    this.sway(dt);
     const near = Math.min(1, Math.max(0, (moment.position.z + 2) / 9));
     const size = CAT_SCALE * (1 - 0.16 * near) * this.size;
     // A smaller cat steps closer to the jars, so the paw still reaches them.
     const reach = (1 - this.size) * Math.min(1, Math.max(0, moment.position.z / (JAR_Z - 2.15)));
     const x = moment.position.x + this.aside + reach * 1.05;
     const z = moment.position.z + reach * 2.15;
-    root.scale.setScalar(size);
+    // He stretches out in the air, and gives a little when he lands.
+    const leaping = moment.kind === 'leap';
+    if (this.wasLeaping && (!leaping || moment.progress < 0.1)) this.bounceSpeed -= 2.1;
+    this.wasLeaping = leaping;
+    const airy = leaping && moment.progress > 0.2 && moment.progress < 0.8 ? 0.04 : 0;
+    for (let i = 0; i < 4; i++) {
+      this.bounceSpeed += ((airy - this.bounce) * 760 - this.bounceSpeed * 19) * (dt / 4000);
+      this.bounce += this.bounceSpeed * (dt / 4000);
+    }
+    const tall = 1 + this.bounce + breath * (asleep ? 0.012 : 0.004);
+    root.scale.set(size * (1 - this.bounce * 0.5), size * tall, size * (1 - this.bounce * 0.5));
     root.rotation.y = this.yaw;
-    const shiver = mood === 'worried' && still ? Math.sin(time / 45) * 0.018 : 0;
+    const shiver = mood === 'worried' && still ? Math.sin(time / 45) * 0.018 : mood === 'pet' ? Math.sin(time / 9) * 0.004 : 0;
     this.aside += ((mood === 'worried' && still ? -1.15 : 0) - this.aside) * (1 - Math.exp(-dt / 170));
     root.position.set(x + shiver, height, z);
     this.contact.position.set(x, floor + 0.02, z);
     this.contact.rotation.y = this.yaw;
     this.contact.scale.setScalar(size * (1 + (height - floor) * 0.12));
     this.contact.material.opacity = 1 / (1 + (height - floor) * 1.4);
+  }
+
+  /** Picks what he looks at, and to which side he tilts his head. */
+  private beginHabit(): void {
+    const others = SIGHTS.filter((s) => s !== this.sightAt);
+    this.sightAt = others[Math.floor(Math.random() * others.length)];
+    this.side = Math.random() < 0.5 ? -1 : 1;
+  }
+
+  /** The poses of the things he does by himself. */
+  private doHabit(kind: Habit, age: number, goal: Map<string, number>): void {
+    if (kind === 'flick' && age < 40) this.tipFlick = 1;
+    if (kind === 'tilt') this.sightAt = SIGHTS[0];
+    if (kind === 'wash') {
+      // A few licks on the paw, then over the ear and down the cheek, again and again.
+      goal.clear();
+      if (age < 2600) goal.set('lick', 1);
+      else if (age < LASTS_MS.wash - 500) {
+        const down = 0.5 - 0.5 * Math.cos((age - 2600) / 165);
+        goal.set('washA', 1 - down).set('washB', down);
+      } else goal.set('sit', 1);
+    } else if (kind === 'stretch') {
+      goal.clear();
+      goal.set(age < 2500 ? 'stretch' : age < 3200 ? 'stand' : 'sit', 1);
+    } else if (kind === 'loaf') {
+      goal.clear();
+      goal.set(age < LASTS_MS.loaf - 600 ? 'loaf' : 'sit', 1);
+    }
+  }
+
+  /** How far his eyes close while he enjoys himself. A slow blink is how a cat says that it loves you. */
+  private drowsy(kind: Habit, age: number): number {
+    if (kind === 'love') return ramp(age, 250, 700) * (1 - ramp(age, 1050, 1600));
+    if (kind === 'wash') return ramp(age, 300, 600) * (1 - ramp(age, LASTS_MS.wash - 700, LASTS_MS.wash - 300));
+    if (kind === 'stretch') return ramp(age, 500, 900) * (1 - ramp(age, 2000, 2400));
+    if (kind === 'loaf') return 0.45 * ramp(age, 1200, 2600) * (1 - ramp(age, 9600, 10_400)) + 0.55 * Math.max(0, Math.sin(age / 900)) ** 3 * ramp(age, 1200, 2600) * (1 - ramp(age, 9600, 10_400));
+    return 0;
+  }
+
+  /** Which way his head has to turn to face a place: to the side and up, as far as a neck can. */
+  private toward(place: Vector3, out: Vector2): void {
+    const from = this.marley.bones.get('head')!.getWorldPosition(this.toTeeth);
+    const side = Math.atan2(place.x - from.x, place.z - from.z) - this.yaw;
+    const up = Math.atan2(place.y - from.y - 0.6, Math.hypot(place.x - from.x, place.z - from.z));
+    out.set(clamp(Math.atan2(Math.sin(side), Math.cos(side)), -0.85, 0.85), clamp(up, -0.4, 0.4));
+  }
+
+  /** His bottom swings from side to side while his chest and head stay on the target. */
+  private wiggle(angle: number): void {
+    const { bones } = this.marley;
+    const hips = bones.get('hips')!.quaternion;
+    hips.premultiply(this.extra.setFromAxisAngle(UP, angle));
+    this.lift.copy(UP).applyQuaternion(this.extra.copy(hips).invert());
+    bones.get('spine')!.quaternion.premultiply(this.extra.setFromAxisAngle(this.lift, -angle));
+  }
+
+  /** Head, ears and tail have weight: they follow the body a moment later, and swing. */
+  private sway(dt: number): void {
+    const { bones } = this.marley;
+    const { frames, turned, extra } = this;
+    const frame = (name: string): Quaternion => {
+      let f = frames.get(name);
+      if (!f) frames.set(name, (f = new Quaternion()));
+      return f;
+    };
+    frame('root').setFromAxisAngle(UP, this.yaw);
+    for (const [name, parent] of [['hips', 'root'], ['spine', 'hips'], ['chest', 'spine']]) frame(name).copy(frame(parent)).multiply(bones.get(name)!.quaternion);
+    for (const [name, parent] of LOOSE) {
+      const bone = bones.get(name);
+      if (!bone) continue;
+      const goal = turned.copy(frame(parent)).multiply(bone.quaternion);
+      const at = this.springs.get(name)!.follow(goal, dt);
+      const off = at.angleTo(goal);
+      if (off > MOST_SWING) at.slerp(goal, 1 - MOST_SWING / off);
+      frame(name).copy(at);
+      bone.quaternion.copy(extra.copy(frame(parent)).invert()).multiply(at);
+    }
   }
 
   private moveKaitlyn(dt: number): void {
@@ -459,87 +671,4 @@ export class Cast {
     for (const eye of ['eyeL', 'eyeR']) lean(eye, -down, 0, look * 0.12);
     this.kaitlyn.root.position.y = this.size * (-1.05 * SCALE + (mood === 'happy' ? Math.abs(Math.sin(this.elapsed / 190)) * 0.25 * Math.max(0, 1 - this.elapsed / 3000) : 0));
   }
-}
-
-/** Adds light to a material's own shading. `code` changes `outgoingLight`. */
-function addLight(look: MeshStandardMaterial, name: string, code: string, varyings = ''): void {
-  look.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace('void main() {', `${varyings}\nvoid main() {`).replace('#include <opaque_fragment>', `${code}\n#include <opaque_fragment>`);
-  };
-  look.customProgramCacheKey = () => name;
-}
-
-/** Light sinks into skin and comes out red: shadows get a warm, soft edge and never turn gray. */
-function likeSkin(look: MeshStandardMaterial): void {
-  addLight(look, 'skin', `
-    vec3 toEye = normalize(vViewPosition);
-    float edge = pow(1.0 - clamp(dot(toEye, normal), 0.0, 1.0), 3.0);
-    // The room light is even, so nose, cheeks and chin need a little extra shape from above.
-    float above = dot(normal, normalize(vec3(-0.35, 0.80, 0.50)));
-    outgoingLight *= mix(vec3(0.70, 0.63, 0.62), vec3(1.10, 1.08, 1.06), smoothstep(-0.35, 0.75, above));
-    outgoingLight += vec3(1.0, 0.86, 0.74) * pow(max(0.0, dot(normal, normalize(normalize(vec3(-0.45, 0.75, 0.55)) + toEye))), 26.0) * 0.075;
-    outgoingLight += diffuseColor.rgb * (vec3(0.09, 0.08, 0.085) + vec3(0.50, 0.30, 0.24) * edge);
-    #if NUM_DIR_LIGHTS > 0
-      float facing = dot(normal, directionalLights[0].direction);
-      outgoingLight += diffuseColor.rgb * vec3(0.40, 0.12, 0.08) * exp(-pow(facing * 2.6 - 0.15, 2.0)) * 0.30;
-    #endif
-  `);
-}
-
-/** Hair shines in a band across the strands, which slides along as the head turns. */
-function likeHair(look: MeshStandardMaterial): void {
-  addLight(look, 'hair', `
-    vec3 toEye = normalize(vViewPosition);
-    float edge = pow(1.0 - clamp(dot(toEye, normal), 0.0, 1.0), 3.0);
-    vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition);
-    vec2 ux = dFdx(vMapUv), uy = dFdy(vMapUv);
-    vec3 along = (py * ux.x - px * uy.x) * sign(ux.x * uy.y - ux.y * uy.x);
-    along = normalize(along - normal * dot(along, normal) + vec3(1e-6));
-    vec3 gloss = vec3(0.0);
-    #if NUM_DIR_LIGHTS > 0
-      vec3 middle = normalize(directionalLights[0].direction + toEye);
-      float a = dot(normalize(along + normal * 0.12), middle), b = dot(normalize(along - normal * 0.10), middle);
-      gloss = vec3(1.0, 0.74, 0.52) * pow(max(0.0, 1.0 - a * a), 28.0) * 0.035 + diffuseColor.rgb * pow(max(0.0, 1.0 - b * b), 9.0) * 0.6;
-    #endif
-    float strand = 0.35 + 2.2 * dot(diffuseColor.rgb, vec3(0.6, 0.3, 0.1));
-    outgoingLight += diffuseColor.rgb * (0.62 + 0.7 * edge) + gloss * min(1.0, strand);
-  `);
-}
-
-/** Skin and hair let some light through, so they never go flat black in shadow and get a warm edge. */
-function glowSoftly(look: MeshStandardMaterial, edge: string, strength: number, own: number, fades = false): void {
-  const c = new Color(edge).multiplyScalar(strength);
-  look.onBeforeCompile = (shader) => {
-    // The face picture melts into plain black fur where the head turns away.
-    if (fades) shader.uniforms.lids = LIDS;
-    if (fades) shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `diffuseColor.rgb = mix(vec3(0.0150, 0.0143, 0.0136), diffuseColor.rgb, vColor.r);
-      // Eyelids of fur slide over the eyeball. The upper one does most of the way.
-      vec2 eye = vec2(abs(vFace.x) - 0.135, vFace.y - 1.236);
-      float arch = sqrt(max(0.0, 1.0 - eye.x * eye.x / 0.0052));
-      float meet = -0.030 * arch;
-      float upper = mix(0.080 * arch, meet, lids), lower = mix(-0.080 * arch, meet, lids);
-      float inEye = step(0.5, vFace.z) * (1.0 - smoothstep(0.066, 0.074, length(eye))) * smoothstep(0.0, 0.08, lids);
-      float lid = inEye * max(smoothstep(upper - 0.002, upper + 0.002, eye.y), 1.0 - smoothstep(lower + 0.004 * lids - 0.002, lower + 0.004 * lids + 0.002, eye.y));
-      float seam = min(abs(eye.y - upper), abs(eye.y - lower));
-      vec3 lidFur = vec3(0.020, 0.019, 0.019) + vec3(0.030, 0.029, 0.032) * smoothstep(0.004, 0.022, eye.y - upper) * (1.0 - smoothstep(0.030, 0.075, eye.y - upper));
-      lidFur *= smoothstep(0.0, 0.007, seam);
-      diffuseColor.rgb = mix(diffuseColor.rgb, lidFur, lid);`);
-    if (fades) {
-      // Wet, glassy eyes: they catch every light in the room, and glow a little by themselves.
-      shader.vertexShader = shader.vertexShader.replace('void main() {', 'varying vec3 vFace;\nvoid main() {').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFace = position;');
-      shader.fragmentShader = shader.fragmentShader
-        .replace('void main() {', 'varying vec3 vFace;\nuniform float lids;\nvoid main() {')
-        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-          float wet = step(0.5, vFace.z) * (1.0 - smoothstep(0.058, 0.070, distance(vec2(abs(vFace.x), vFace.y), vec2(0.135, 1.236)))) * (1.0 - lid);
-          roughnessFactor = mix(roughnessFactor, 0.05, wet);`)
-        .replace('#include <opaque_fragment>', 'outgoingLight += diffuseColor.rgb * wet * 0.45;\n#include <opaque_fragment>');
-    }
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <opaque_fragment>',
-      `float side = pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 3.0);
-       outgoingLight += diffuseColor.rgb * (${own.toFixed(3)} + vec3(${c.r.toFixed(3)}, ${c.g.toFixed(3)}, ${c.b.toFixed(3)}) * side * 2.0);
-       #include <opaque_fragment>`,
-    );
-  };
-  look.customProgramCacheKey = () => `soft${edge}${strength}${own}${fades}`;
 }

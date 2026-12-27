@@ -59,6 +59,9 @@ export class Fireflies {
   private colors = HEX.map((h) => new Color(h));
   private flights: Flight[] = [];
   private waiting: Group[] = [];
+  private leader = new Vector3();
+  /** Where the firefly is that will land next, or null. */
+  lead: Vector3 | null = null;
   private leaving: Group[] = [];
   private leaveAge = 0;
   private tags: { sprite: Sprite; key: string; pop: number }[] = [];
@@ -205,7 +208,10 @@ export class Fireflies {
       this.bug(VISITOR_COLOR, this.visitor, 0.6, this.time / 400);
       this.light(this.visitor, 1.7, VISITOR_COLOR, 0.85 + 0.15 * Math.sin(this.time / 90));
     }
+    // A group that is on its way to another place no longer sits here.
+    const gone = (slot: number): boolean => this.flights.some((f) => f.event.type === 'move' && f.event.from === slot);
     for (const group of this.waiting) {
+      if (gone(group.slot)) continue;
       for (let i = 0; i < Math.min(SHOWN, group.count); i++) {
         this.perch(group.slot, i, Math.min(SHOWN, group.count), this.p);
         this.p.y += Math.abs(Math.sin(this.time / 380 + i * 1.3 + group.slot)) * 0.07;
@@ -214,6 +220,7 @@ export class Fireflies {
       }
     }
     this.tags.forEach((tag, slot) => {
+      tag.sprite.visible = tag.key !== '' && !gone(slot);
       if (!tag.sprite.visible) return;
       tag.pop = Math.min(1, tag.pop + dt / 220);
       const size = 1 + Math.sin(tag.pop * Math.PI) * 0.35;
@@ -235,6 +242,7 @@ export class Fireflies {
         }
       }
     }
+    this.lead = null;
     for (const flight of this.flights) this.fly(flight);
 
     this.bugs.forEach((mesh, i) => {
@@ -255,17 +263,18 @@ export class Fireflies {
 
   private fly(flight: Flight): void {
     const { event } = flight;
-    if (event.type !== 'land' && event.type !== 'park') return;
-    const color = event.type === 'park' ? event.color : this.spotColor(event.spot);
-    const copies = event.type === 'park' ? Math.min(SHOWN, event.count) : 1;
+    if (event.type !== 'land' && event.type !== 'park' && event.type !== 'move') return;
+    const color = event.type === 'land' ? this.spotColor(event.spot) : event.color;
+    const copies = event.type !== 'land' ? Math.min(SHOWN, event.count) : 1;
     for (let c = 0; c < copies; c++) {
       if (flight.from === 'jar') this.mouth(flight.column, this.a);
       else this.perch(flight.from, c, 3, this.a);
-      if (event.type === 'park') this.perch(event.slot, c, copies, this.b);
+      if (event.type !== 'land') this.perch(event.slot, c, copies, this.b);
       else this.spot(event.spot, this.b);
-      const seed = event.type === 'park' ? c * 3 : event.spot;
+      const seed = event.type !== 'land' ? c * 3 : event.spot;
       const t = Math.max(0, Math.min(1, flight.progress * 1.08 - c * 0.02));
       this.path(t, seed, this.p);
+      if (c === 0 && t > 0 && t < 0.98 && !this.lead) this.lead = this.leader.copy(this.p);
       this.path(Math.min(1, t + 0.03), seed, this.q);
       this.bug(color, this.p, 0.62, Math.atan2(this.q.x - this.p.x, this.q.z - this.p.z));
       for (let k = 0; k < TRAIL; k++) {

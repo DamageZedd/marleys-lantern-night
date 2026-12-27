@@ -36,6 +36,8 @@ import { glowTexture, HEX, ringTexture, startTexture, symbolTexture } from './sy
 /** Half the diagonal of the tray in the scene, whatever the size of the village. */
 const REACH = 5.35;
 const TRAY_TOP = 1.05;
+/** About how high the houses are, in village units. */
+const HOUSE_HIGH = 1.5;
 const ORB = 0.3;
 const PICK_MS = 2200;
 const UP = new Vector3(0, 1, 0);
@@ -58,6 +60,8 @@ function toLazy<T>(make: () => T): () => T {
 /** One village on its wooden tray, with a lantern for every light. */
 export class TownView {
   readonly root = new Group();
+  /** Never drawn: the space the village and its tray take up, for fingers to grab. */
+  readonly grip = new Mesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial());
   private level!: Level;
   private models: Models;
   private built = new Group();
@@ -118,6 +122,7 @@ export class TownView {
     this.models = models;
     this.root.rotation.y = -Math.PI / 4;
     this.root.position.y = TRAY_TOP;
+    this.grip.visible = false;
     this.root.add(this.built);
     this.setTurn(0, 1);
     scene.add(this.root);
@@ -398,6 +403,10 @@ export class TownView {
       step.castShadow = step.receiveShadow = true;
       this.root.add(step);
     }
+
+    this.grip.scale.set(size + 0.38 * real, TRAY_TOP * real + HOUSE_HIGH, size + 0.38 * real);
+    this.grip.position.y = (HOUSE_HIGH - TRAY_TOP * real) / 2;
+    this.root.add(this.grip);
 
     if (flow.length) {
       const surface = new BoxGeometry(size - 0.02, 0.3, size - 0.02).translate(0, -0.15, 0);

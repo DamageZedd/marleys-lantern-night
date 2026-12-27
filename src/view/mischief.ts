@@ -25,15 +25,15 @@ export class Mischief {
     this.calm = 0;
   }
 
-  /** `free` is false while Marley is needed, or nobody can see him. */
-  update(dtMs: number, free: boolean): Act | null {
+  /** `free` is false while Marley is needed, or nobody can see him. `busy` is true while he washes or stretches, which he finishes first. */
+  update(dtMs: number, free: boolean, busy = false): Act | null {
     this.since += dtMs;
     if (!free) {
       this.calm = 0;
       return null;
     }
     this.calm += dtMs;
-    if (this.since < GAP_MS || this.calm < CALM_MS) return null;
+    if (busy || this.since < GAP_MS || this.calm < CALM_MS) return null;
     const acts: Act[] = this.calm >= AWAY_MS ? ['nap', 'cork', 'firefly', 'chase'] : ['cork', 'firefly', 'chase'];
     const choices = acts.filter((act) => act !== this.last);
     this.since = 0;

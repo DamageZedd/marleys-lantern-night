@@ -15,8 +15,8 @@ test('yawning and celebrating hold until something else is asked for', () => {
 });
 
 test('petting and amazement end by themselves', () => {
-  expect(nextMood('pet', 500, 'idle', null)).toBe('pet');
-  expect(nextMood('pet', 1200, 'idle', null)).toBe('idle');
+  expect(nextMood('pet', 2500, 'idle', null)).toBe('pet');
+  expect(nextMood('pet', 2600, 'idle', null)).toBe('idle');
   expect(nextMood('wow', 1499, 'idle', null)).toBe('wow');
   expect(nextMood('wow', 1500, 'idle', null)).toBe('idle');
 });

@@ -36,3 +36,18 @@ test('someone who taps every few seconds never finds him asleep on the village',
   expect(seen.length).toBeGreaterThan(5);
   expect(seen).not.toContain('nap');
 });
+
+test('he finishes his washing before he is silly, and still finds time for a nap', () => {
+  const m = new Mischief(rng(4));
+  const seen: Act[] = [];
+  for (let now = 0; now < 900_000; now += 50) {
+    const washing = now % 20_000 < 7000;
+    const act = m.update(50, true, washing);
+    if (act) {
+      expect(washing).toBe(false);
+      seen.push(act);
+    }
+  }
+  expect(seen.length).toBeGreaterThan(8);
+  expect(seen).toContain('nap');
+});

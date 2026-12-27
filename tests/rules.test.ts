@@ -1,5 +1,8 @@
 import { expect, test } from 'vitest';
+import { level } from '../src/game/levels.ts';
 import { newGame, openSpots, paws, reachable, tap } from '../src/game/rules.ts';
+import { TAIL_SLOT } from '../src/game/types.ts';
+import type { Color } from '../src/game/types.ts';
 import { B, line, play, R, sevenBlue } from './helpers.ts';
 
 test('chains release waiting groups and win', () => {
@@ -69,4 +72,36 @@ test('light spreads outward from the middle, one step at a time', () => {
   expect(reachable(town, [false, false, false, false])).toEqual([0]);
   expect(reachable(town, [true, false, false, false])).toEqual([1]);
   expect(reachable(town, [true, true, true, true])).toEqual([]);
+});
+
+test('fireflies on the tail fly back to a branch as soon as one is free', () => {
+  const town = line([R, B, 2, 3, 3, 3]);
+  const s = newGame(town, [[B, 3, 3, 3].map((color) => ({ color: color as Color, count: 1 })), [{ color: R, count: 1 }], []]);
+  const four = play(town, s, [0, 0, 0, 0]);
+  expect(four.waiting.map((g) => g.slot)).toEqual([0, 1, 2, TAIL_SLOT]);
+  const { state, events } = tap(town, four, 1);
+  expect(events.filter((e) => e.type === 'land').map((e) => e.spot)).toEqual([0, 1]);
+  expect(events.at(-1)).toEqual({ type: 'move', from: TAIL_SLOT, slot: 0, color: 3, count: 1 });
+  expect(state.waiting.map((g) => g.slot)).toEqual([1, 2, 0]);
+  expect(state.usedTail).toBe(true);
+});
+
+test('the tail is never used while a branch is free, in any level', () => {
+  let moves = 0;
+  for (let number = 1; number <= 40; number++) {
+    const { town, columns } = level(number);
+    for (let run = 0; run < 25; run++) {
+      let state = newGame(town, columns);
+      for (let i = 0; state.status === 'playing' && i < 400; i++) {
+        const result = tap(town, state, (i * 7 + run * 5 + ((i * run) % 3)) % 3);
+        if (result.events.length === 0 && state.columns.every((c) => c.length === 0)) break;
+        moves += result.events.filter((e) => e.type === 'move').length;
+        state = result.state;
+        const slots = state.waiting.map((g) => g.slot);
+        expect(new Set(slots).size).toBe(slots.length);
+        if (slots.includes(TAIL_SLOT)) expect(slots.length).toBe(TAIL_SLOT + 1);
+      }
+    }
+  }
+  expect(moves).toBeGreaterThan(20);
 });

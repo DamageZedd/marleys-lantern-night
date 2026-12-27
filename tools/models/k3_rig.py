@@ -42,19 +42,19 @@ parts = [o for o in S.objects if o.name.startswith('Kf_')]
 # soft shadows where parts touch, stored in the colors
 VV, FF = [], []
 for o in parts:
-    if o.name.startswith(('Kf_brow', 'Kf_lash')): continue  # these move with the face and must leave no mark
+    if o.name.startswith(('Kf_brow', 'Kf_lash', 'Kf_under')): continue  # these move with the face and must leave no mark
     b = len(VV); VV += [o.location + v.co for v in o.data.vertices]; FF += [tuple(b + i for i in p.vertices) for p in o.data.polygons]
 tree = BVHTree.FromPolygons(VV, FF); rng = np.random.default_rng(1); D = rng.normal(size=(20, 3)); D /= np.linalg.norm(D, axis=1, keepdims=True)
 for o in parts:
     m = o.data; ao = np.ones(len(m.vertices)); kind = o.name[3:]
-    if not kind.startswith(('eye', 'teeth', 'ring', 'lash', 'brow', 'mouth')):
+    if not kind.startswith(('eye', 'teeth', 'ring', 'lash', 'brow', 'mouth', 'under')):
         for v in m.vertices:
             n = v.normal; p = o.location + v.co + n * .0025; hit = 0
             for d in D:
                 q = Vector(d); q = q if q.dot(n) > 0 else -q
                 if tree.ray_cast(p, q, .10)[0]: hit += 1
             ao[v.index] = 1 - hit / len(D)
-        low = .84 if kind.startswith('hair') else .5; ao = low + (1 - low) * np.clip(ao * 1.15, 0, 1)
+        low = .68 if kind.startswith('hair') else .5; ao = low + (1 - low) * np.clip(ao * 1.15, 0, 1)
     if kind.startswith('teeth'): ao = np.array([1 - .55 * min(1, (abs(v.co.x) / .04) ** 3) for v in m.vertices])
     lv = np.empty(len(m.loops), int); m.loops.foreach_get('vertex_index', lv); a = m.attributes['Col']; c = np.empty(len(lv) * 4, np.float32); a.data.foreach_get('color', c); c = c.reshape(-1, 4); f = ao[lv][:, None]
     c[:, :3] *= f if not kind.startswith(('body', 'face')) else np.stack([f[:, 0] ** .72, f[:, 0], f[:, 0] ** 1.1], 1); a.data.foreach_set('color', c.ravel())
@@ -62,7 +62,7 @@ for o in parts:
     for g in names + ['eyeL', 'eyeR']: o.vertex_groups.new(name=g)
     for v in m.vertices:
         if kind.startswith('eye'): o.vertex_groups[kind[:4]].add([v.index], 1, 'REPLACE'); continue
-        if kind.startswith(('hair', 'brow', 'lash', 'teeth', 'tongue', 'ring', 'mouth')):
+        if kind.startswith(('hair', 'brow', 'lash', 'teeth', 'tongue', 'ring', 'mouth', 'under')):
             t = min(1, max(0, (1.33 - v.co.z) / .16)) * .60 if kind == 'hair' else 0; o.vertex_groups['head'].add([v.index], 1 - t, 'REPLACE')
             if t: o.vertex_groups['chest'].add([v.index], t, 'REPLACE')
             continue
@@ -70,7 +70,7 @@ for o in parts:
         for j in top:
             if ws[j] > .01: o.vertex_groups[names[j]].add([v.index], float(ws[j] / ws[top].sum()), 'REPLACE')
 # one mesh; few materials
-LOOK = {'body': 'skin', 'face': 'skin', 'eye': 'eye', 'hair': 'hair', 'brow': 'hair', 'lash': 'cloth', 'top': 'cloth', 'jeans': 'cloth', 'shoe': 'cloth', 'teeth': 'gloss', 'tongue': 'gloss', 'ring': 'gloss', 'mouth': 'mouth'}
+LOOK = {'under': 'skin', 'body': 'skin', 'face': 'skin', 'eye': 'eye', 'hair': 'hair', 'brow': 'hair', 'lash': 'cloth', 'top': 'cloth', 'jeans': 'cloth', 'shoe': 'cloth', 'teeth': 'gloss', 'tongue': 'gloss', 'ring': 'gloss', 'mouth': 'mouth'}
 for o in parts:
     if not o.data.uv_layers: o.data.uv_layers.new(name='UVMap')
     o.data.materials[0] = k1['paint']('K_' + next(v for q, v in LOOK.items() if o.name[3:].startswith(q)))

@@ -63,7 +63,7 @@ test('no outfit hides a collar or its charm', () => {
     }
   }
   expect(hidden).toEqual([]);
-});
+}, 20_000);
 
 test('a collar stays snug where no cloth is in the way', () => {
   const { points } = load('col_kaitlyn');

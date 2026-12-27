@@ -43,6 +43,13 @@ melt(np.clip(zone((0, -.145, 1.445), (.022, .04, .024)) * 1.3, 0, 1), 26); melt(
 C += bump(C, (0, -.150, 1.4180), (.0135, .03, .0125), (0, -.0150, .0036), False) + bump(C, (0, -.140, 1.444), (.012, .03, .016), (0, -.0030, 0), False) + bump(C, (.0165, -.136, 1.4120), (.0065, .02, .0070), (.0010, -.0046, .0010))
 melt(np.clip(zone((0, -.160, 1.4120), (.020, .03, .012)) * 1.1, 0, 1), 3); C += bump(C, (0, -.160, 1.4185), (.0070, .03, .0075), (0, -.0036, .0004), False)
 C += zone((0, -.150, 1.383), (.034, .03, .020))[:, None] * np.array((0, .0045, 0))
+# a round tip and soft wings: the skin is laid over three balls
+tip_ = C[(np.abs(C[:, 0]) < .004) & (C[:, 2] > 1.40) & (C[:, 2] < 1.435)][:, 1].min(); print('nose tip was', tip_.round(4))
+nz_ = lambda r: np.exp(-(((C - np.array((0, -.150, 1.416))) / np.array((.026, .035, .022)) / r) ** 4).sum(1)) * (C[:, 1] < -.112)
+melt(np.clip(nz_(.95), 0, 1), 9)
+for c_, r_ in (((0, tip_ + .0176, 1.4180), .0148), ((.0128, tip_ + .0225, 1.4120), .0098), ((-.0128, tip_ + .0225, 1.4120), .0098)):
+    q = C - np.array(c_); d_ = np.linalg.norm(q, axis=1); w_ = np.clip((r_ * 1.35 - d_) / (r_ * .35), 0, 1) * (C[:, 1] < c_[1] + .004) * head; C = C + q / np.maximum(d_, 1e-6)[:, None] * (np.maximum(0, r_ - d_) * w_)[:, None]
+C += bump(C, (0, -.150, 1.4385), (.0120, .03, .0130), (0, -.0042, 0), False) * head[:, None]; melt(np.clip(nz_(1.15), 0, 1) * .8, 4)
 # round, full cheeks and a small soft chin
 C += (bump(C, (.058, -.095, 1.385), .034, (.0065, -.0065, 0)) + bump(C, (.050, -.080, 1.350), .028, (.0060, -.001, .0005)) + bump(C, (0, -.135, 1.336), (.020, .03, .014), (0, -.0030, .0010), False)) * head[:, None]
 C[:, 0] *= 1 - .045 * np.exp(-((C[:, 2] - 1.52) / .05) ** 2) * head
@@ -76,7 +83,7 @@ for s in (1, -1):
     c = EL * (s, 1, 1); q = C - c; r = np.linalg.norm(q, axis=1); up_ = q[:, 2] > -.004; ring = has(27, 28, 37) & (q[:, 0] * 1 != 9) & (C[:, 0] * s > 0)
     w = spread((has(28, 37) & (C[:, 0] * s > 0)).astype(float), 3); w = np.where(ring, w, w * .5) * up_
     # The lid slides down over the eyeball: turn around the eye, keep the distance.
-    el = np.arctan2(q[:, 2], -q[:, 1]); flat = np.hypot(q[:, 1], q[:, 2]); goal = -.42; e2 = el + (goal - el) * np.clip(w, 0, 1) * np.clip(el - goal, 0, 1.2) / np.maximum(el - goal, 1e-6) * .97
+    el = np.arctan2(q[:, 2], -q[:, 1]); flat = np.hypot(q[:, 1], q[:, 2]); goal = -.68; e2 = el + (goal - el) * np.clip(w, 0, 1) * np.clip(el - goal, 0, 1.5) / np.maximum(el - goal, 1e-6) * .97
     moved = np.stack([C[:, 0], c[1] - flat * np.cos(e2), c[2] + flat * np.sin(e2)], 1); fr = np.clip((.062 - r) / .012, 0, 1) * (C[:, 0] * s > 0) * (q[:, 1] < .0); lidv += (moved - C) * fr[:, None]
     lowlid = np.exp(-((q[:, 2] + .027) / .012) ** 2) * np.exp(-(q[:, 0] / .035) ** 2) * (C[:, 0] * s > 0) * (q[:, 1] < 0); squint[:, 2] += .0014 * lowlid
     top = np.exp(-((q[:, 2] - .02) / .012) ** 2) * np.exp(-(q[:, 0] / .035) ** 2) * (C[:, 0] * s > 0) * (q[:, 1] < 0); wide[:, 2] += .0035 * top
@@ -89,7 +96,7 @@ for name, d in (('smile', smile), ('wow', wow), ('worry', worry), ('blink', lidv
     k = ob.shape_key_add(name=name); k.data.foreach_set('co', (C + d).ravel())
 # --- color, per face corner so edges stay crisp
 srgb = lambda h: np.array([(int(h[i:i + 2], 16) / 255) ** 2.2 for i in (1, 3, 5)])
-SKIN, WARM, LIP, DARK = srgb('#f2bd9c'), srgb('#ea8f78'), srgb('#d67c6e'), srgb('#3c1012')
+SKIN, WARM, LIP, DARK = srgb('#f2bd9c'), srgb('#ea8f78'), srgb('#c8645f'), srgb('#3c1012')
 tint = np.tile(SKIN, (n, 1)); mix = lambda w, c: tint * (1 - w[:, None]) + c * w[:, None]
 near = lambda at, r: sum(np.exp(-(((C - np.array(at) * (s, 1, 1)) / r) ** 2).sum(1)) for s in (1, -1))
 tint = mix(np.clip(near((.060, -.105, 1.408), .032) * .55 + near((0, -.165, 1.418), .017) * .20 + near((.05, -.115, 1.488), .017) * .26 + near((.1, 0, 1.44), .03) * .35, 0, .8), WARM)
@@ -101,7 +108,7 @@ def far_from(m, thin, full, soft=.0013):
     A = C[m & (np.abs(C[:, 0]) < .0335) & (C[:, 1] < -.112)]; d = np.full(n, 9.); q = np.flatnonzero(head & (np.abs(C[:, 0]) < .05) & (C[:, 1] < -.09)); d[q] = np.sqrt(((C[q][:, None] - A[None]) ** 2).sum(2)).min(1)
     u = np.clip(1 - (C[:, 0] / .0365) ** 2, 0, 1)
     return np.clip((thin * np.sqrt(u) + full * u - d) / soft + .5, 0, 1) * (np.abs(C[:, 0]) < .0365)
-lw = np.maximum(far_from(rim_low, .0036, .0080) * has(46), far_from(rim_up, .0030, .0064) * (has(44, 45)))
+lw = np.maximum(far_from(rim_low, .0044, .0096) * has(46), far_from(rim_up, .0040, .0080) * (has(44, 45)))
 tint = tint * (1 - lw[:, None]) + LIP * lw[:, None]
 layer = me.attributes.new('Col', 'FLOAT_COLOR', 'CORNER'); cols = np.ones((len(me.loops), 4), np.float32); li = 0; lipf = []
 for f, a in zip(faces, fs):
@@ -121,28 +128,34 @@ def add(name, vs, fs_, color, rough=.4, smooth=True):
     m.materials.append(paint('K_' + name[3:].split('.')[0], rough)); m.polygons.foreach_set('use_smooth', [smooth] * len(m.polygons)); return o
 # --- eyes: white, hazel iris, pupil and a highlight, as rings around the way the eye looks
 WHITE_, IRIS, RIMC, PUPIL = srgb('#fbf6f0'), srgb('#6e4524'), srgb('#241308'), srgb('#0a0605')
-R = .0372; rings = [(0, PUPIL), (.20, PUPIL), (.225, IRIS * .6), (.30, IRIS * 1.2), (.385, IRIS * 1.05), (.43, RIMC), (.465, RIMC), (.49, WHITE_ * .95), (.75, WHITE_), (1.15, WHITE_ * .93), (1.7, WHITE_ * .8)]
-for side, s in (('L', 1), ('R', -1)):
-    vs, cs, fc, K = [], [], [], 40
-    for a, col in rings:
-        for i in range(K): t = 2 * math.pi * i / K; vs.append((R * math.sin(a) * math.cos(t), -R * math.cos(a), R * math.sin(a) * math.sin(t))); cs.append(col * ((1 + .9 * max(0, -math.sin(t) - .1) if .21 < a < .42 else 1) if a < .56 else 1) * (1 - .38 * min(1, max(0, (math.sin(a) * math.sin(t) - .20) / .26)) if a > .26 else 1))
-    fc = [(j * K + i, j * K + (i + 1) % K, (j + 1) * K + (i + 1) % K, (j + 1) * K + i) for j in range(len(rings) - 1) for i in range(K)]
-    base = len(vs)
-    for cx, cz, rr in ((.0058, .0064, .0043), (-.0062, -.0062, .0018)):  # highlights
-        b0 = len(vs)
-        for i in range(12): t = 2 * math.pi * i / 12; x, z = cx + rr * math.cos(t), cz + rr * math.sin(t); vs.append((x, -math.sqrt(R * R - x * x - z * z) - .0006, z)); cs.append(np.ones(3) * 1.0)
-        fc.append(tuple(range(b0, b0 + 12)))
-    o = add('Kf_eye' + side, vs, fc, cs, .12); o.location = EL * (s, 1, 1)
+R = .0372
+for side, s in (('L', 1), ('R', -1)):   # a smooth ball with a slight cornea. The game's shader paints iris, pupil and shine from the UVs.
+    vs, K, turns_ = [(0, -R - .0011, 0)], 40, np.linspace(0, 1.72, 17)[1:]
+    for a in turns_:
+        q = R + .0011 * max(0, 1 - (a / .52) ** 2) ** 1.5
+        for i in range(K): t = 2 * math.pi * i / K; vs.append((q * math.sin(a) * math.cos(t), -q * math.cos(a), q * math.sin(a) * math.sin(t)))
+    fc = [(0, 1 + i, 1 + (i + 1) % K) for i in range(K)] + [(1 + j * K + i, 1 + (j + 1) * K + i, 1 + (j + 1) * K + (i + 1) % K, 1 + j * K + (i + 1) % K) for j in range(len(turns_) - 1) for i in range(K)]
+    o = add('Kf_eye' + side, vs, fc, (1, 1, 1), .12); o.location = EL * (s, 1, 1); uv_ = o.data.uv_layers.new(name='UVMap').data
+    o.data.flip_normals() if o.data.polygons[0].normal.y > 0 else None
+    for l in o.data.loops:
+        v = o.data.vertices[l.vertex_index].co; a = math.acos(max(-1, min(1, -v.y / v.length))); m_ = math.hypot(v.x, v.z) + 1e-9; uv_[l.index].uv = (.5 + v.x / m_ * a / 4, .5 + v.z / m_ * a / 4)   # the angle from the middle, over 4
 # --- teeth and tongue. The teeth hang from the lip line, so they fit every expression.
 up_i = [i for i in np.flatnonzero(rim_up) if abs(C[i, 0]) < .036 and C[i, 1] < -.115]; lo_i = [i for i in np.flatnonzero(rim_low) if abs(C[i, 0]) < .036 and C[i, 1] < -.115]
+WIDTHS = (.0086, .0068, .0072, .0064, .0062, .0060); BITE = (0, .0007, .0001, .0006, .0008, .0010); IN_ = (0, .12, .30, .5, .70, .88, 1); ROWS_ = (0, .35, .7, .9, 1)
+TOOTH = [(s, k, q) for s in (-1, 1) for k in range(len(WIDTHS)) for q in IN_]
 def teeth(X):
-    A, B = X[up_i], X[lo_i]; A, B = A[np.argsort(A[:, 0])], B[np.argsort(B[:, 0])]; w = min(-A[0, 0], A[-1, 0]) * .90; vs = []
-    for x in np.linspace(-w, w, 73):
-        a = np.array([np.interp(x, A[:, 0], A[:, k]) for k in (1, 2)]); bz = np.interp(x, B[:, 0], B[:, 2]); k = (x / w) ** 2; y = a[0] + .0045 + .0025 * k; top = a[1] + .006; bot = max(a[1] - .0125 * (1 - .55 * k), bz - .0015)
-        cut = min((abs(x) / .0084) % 1, 1 - (abs(x) / .0084) % 1); vs += [(x, y, top), (x, y - .0010, (top + bot) / 2), (x, y + .0006, bot + (.0011 if cut < .09 else 0))]
+    A, B = X[up_i], X[lo_i]; A, B = A[np.argsort(A[:, 0])], B[np.argsort(B[:, 0])]; w = min(-A[0, 0], A[-1, 0]) * .93; full = sum(WIDTHS); vs = []
+    for s, k, q in TOOTH:
+        x = s * (sum(WIDTHS[:k]) + WIDTHS[k] * q) * w / full; a = np.array([np.interp(x, A[:, 0], A[:, c]) for c in (1, 2)]); bz = np.interp(x, B[:, 0], B[:, 2]); k_ = (x / w) ** 2; y = a[0] + .0045 + .0030 * k_; top = a[1] + .006; e = abs(2 * q - 1)
+        bot = max(a[1] - .0122 * (1 - .50 * k_) + BITE[k], bz - .0015) + .0016 * e ** 5
+        for r in ROWS_: vs.append((x, y - .0011 * (1 - e ** 3) - .0009 * math.sin(math.pi * min(1, r * .9)) + .0010 * r ** 6, top + (bot - top) * r))
     return vs
-tv = teeth(C + smile); tf = [q for i in range(72) for q in ((3 * i, 3 * i + 1, 3 * i + 4, 3 * i + 3), (3 * i + 1, 3 * i + 2, 3 * i + 5, 3 * i + 4))]
-to_ = add('Kf_teeth', teeth(C), tf, np.array([srgb('#fffaf3') * (.80 if min((abs(v[0]) / .0084) % 1, 1 - (abs(v[0]) / .0084) % 1) < .06 else 1) for v in tv]), .25)
+tv = teeth(C + smile); q_, r_n = len(IN_), len(ROWS_); tf = []
+for c in range(len(TOOTH) - 1):
+    if (c + 1) % q_ == 0: continue
+    flip_ = TOOTH[c][0] < 0
+    for r in range(r_n - 1): f = (c * r_n + r, c * r_n + r + 1, (c + 1) * r_n + r + 1, (c + 1) * r_n + r); tf.append(f[::-1] if flip_ else f)
+to_ = add('Kf_teeth', teeth(C), tf, np.array([srgb('#fff8ee') * (.62 + .38 * min(1, (1 - abs(2 * q - 1)) / .16)) * (1 - .10 * k / 5) for s, k, q in TOOTH for r in ROWS_]), .25)
 for k, d in (('Basis', 0), ('smile', smile), ('wow', wow), ('worry', worry), ('blink', 0)): to_.shape_key_add(name=k).data.foreach_set('co', np.array(teeth(C + d)).ravel())
 t = [(.019 * math.sin(a) * math.cos(b), -.098 - .027 * math.sin(a) * math.sin(b) , 1.3465 + .007 * math.cos(a)) for a in np.linspace(.01, 3.13, 9) for b in np.linspace(0, 2 * math.pi, 17)[:-1]]
 add('Kf_tongue', t, [(j * 16 + i, (j + 1) * 16 + i, (j + 1) * 16 + (i + 1) % 16, j * 16 + (i + 1) % 16) for j in range(8) for i in range(16)], srgb('#c9616a'), .4)
@@ -156,31 +169,79 @@ tree = BVHTree.FromPolygons([tuple(v) for v in C], faces)
 def on_skin(x, z, out=.0015):
     h = tree.ray_cast(Vector((x, -.4, z)), Vector((0, 1, 0))); return np.array(h[0]) + np.array(h[1]) * out
 BROW = srgb('#4a2d1d'); BROWS = {'Basis': (0, 0, 0), 'smile': (.0012, .0018, 0), 'wow': (.008, .008, .003), 'worry': (.012, .000, -.004), 'blink': (0, -.002, 0)}
-def brow(s, inner_, arch_, tail):
+def brow_at(t, a, shape, out):
+    """A point on the brow: t runs from the nose to the temple, a from the lower edge (-1) to the upper one (1)."""
+    inner_, arch_, tail = shape; x = .0165 + .062 * t; u = min(1, max(0, t)); z = 1.5000 + .0050 * math.sin(math.pi * min(1, u * .78 + .10)) - .0105 * u ** 2.2 + inner_ * (1 - u) ** 1.5 + arch_ * math.sin(math.pi * u) + tail * u
+    w = .0066 * min(1, .25 + u * 9) ** .6 * (1 - .10 * u) * (1 if u < .5 else 1 - ((u - .5) / .5) ** 1.5 * .86); return on_skin(x, z + w * a, out)
+rb = np.random.default_rng(3); HAIRS = []
+for i in range(240):
+    t0 = rb.uniform(-.01, .93) ** 1.0; a0 = rb.uniform(-.95, .80); up_a = (1.5 - 1.3 * min(1, t0 * 2.4)) if a0 < .2 else -.5 * min(1, t0 * 2); long_ = rb.uniform(.11, .17) * (1 - .30 * t0); HAIRS.append((t0, a0, long_, up_a * rb.uniform(.5, 1), rb.uniform(.0004, .0016), rb.uniform(.00050, .00085), rb.uniform(.6, 1.25)))
+def brow(s, *shape):
     vs = []
-    for i in range(17):
-        t = i / 16; x = .0165 + .062 * t; z = 1.5000 + .0050 * math.sin(math.pi * min(1, t * .78 + .10)) - .0105 * t ** 2.2 + inner_ * (1 - t) ** 1.5 + arch_ * math.sin(math.pi * t) + tail * t
-        w = .0066 * min(1, .10 + t * 11) ** .6 * (1 - .10 * t) * (1 if t < .5 else 1 - ((t - .5) / .5) ** 1.5 * .86)
-        for a, o_ in ((1, .0006), (.62, .0032), (0, .0042), (-.62, .0032), (-1, .0006)): vs.append(on_skin(x, z + w * a, o_))
+    for t0, a0, long_, up_a, lift_, wid, _ in HAIRS:
+        P = np.array([brow_at(t0 + long_ * q * (1 if t0 > .1 else .45 + 5 * t0 * .55), max(-1.05, min(1.05, a0 + up_a * q)), shape, .0004 + lift_ * (1 - (1 - q) ** 2)) for q in (0, .35, .7, 1)]); T = np.gradient(P, axis=0); T /= np.linalg.norm(T, axis=1, keepdims=True) + 1e-12; sd = np.cross(T, (0, -1, 0)); sd /= np.linalg.norm(sd, axis=1, keepdims=True) + 1e-12
+        for q, (p, d) in enumerate(zip(P, sd)): w = wid * (.8, 1, .75, .12)[q]; vs += [p - d * w, p + (0, -w * .7, 0), p + d * w]
     return [(v[0] * s, v[1], v[2]) for v in vs]
-fb = [(5 * i + j, 5 * i + 5 + j, 5 * i + 6 + j, 5 * i + 1 + j) for i in range(16) for j in range(4)]
+fb = [(12 * h + 3 * q + j, 12 * h + 3 * q + j + 1, 12 * h + 3 * q + j + 4, 12 * h + 3 * q + j + 3) for h in range(len(HAIRS)) for q in range(3) for j in range(2)]
+def under(s, *shape): return [(v[0] * s, v[1], v[2]) for v in (brow_at(-.03 + 1.04 * i / 24, -1.25 + 2.5 * j / 6, shape, .00035) for i in range(25) for j in range(7))]
+fu = [(7 * i + j, 7 * i + 7 + j, 7 * i + 8 + j, 7 * i + 1 + j) for i in range(24) for j in range(6)]; near_skin = [int(np.argmin(((C - np.array(v)) ** 2).sum(1))) for v in under(1, 0, 0, 0)]
+fade_ = np.array([max(0, 1 - (abs(-1.25 + 2.5 * j / 6) / 1.2) ** 4) * min(1, i / 5) * min(1, (24 - i) / 4) for i in range(25) for j in range(7)])[:, None] * .80
 for side, s in (('L', 1), ('R', -1)):
-    o = add('Kf_brow' + side, brow(s, 0, 0, 0), fb if s > 0 else [f[::-1] for f in fb], BROW, .8)
-    for k, d in BROWS.items(): o.shape_key_add(name=k).data.foreach_set('co', np.array(brow(s, *d)).ravel())
-def lash(X, s):  # a dark curved wedge along the upper lid
-    ids = [i for i in np.flatnonzero(rim) if C[i, 0] * s > 0 and C[i, 2] > EL[2] - .004]; ids.sort(key=lambda i: C[i, 0] * s); vs = []
-    for j, i in enumerate(ids):
-        t = j / (len(ids) - 1); q = X[i]; long = .0005 + .0040 * t ** 1.5 * (1 if t < .93 else .75); vs += [q + (0, -.0004, -.0014 * min(1, .25 + t * 3)), q + (0, -.0020, .0014 * min(1, .25 + t * 3)), q + (s * long * .75, -.002 - long * .55, long * .55)]
-    fl = [(3 * j + a, 3 * j + 3 + a, 3 * j + 3 + (a + 1) % 3, 3 * j + (a + 1) % 3) for j in range(len(ids) - 1) for a in range(3)]
-    A = np.array([X[i] for i in ids]); m_ = len(ids) - 1
-    for f in np.linspace(.30, 1, 9):
-        g = f * m_; i0 = min(int(g), m_ - 1); q = A[i0] + (A[i0 + 1] - A[i0]) * (g - i0); tan = A[i0 + 1] - A[i0]; tan /= np.linalg.norm(tan); b_ = len(vs); L_ = .0045 + .0075 * f; d1 = np.array((s * (.10 + .75 * f ** 2), -.80, .45)); d2 = np.array((s * (.15 + .80 * f ** 2), -.35, .95)); wid = .0011
-        m1 = q + d1 * L_ * .5; vs += [q - tan * wid, q + tan * wid, q + (0, -.0012, -.0008), m1 - tan * wid * .7, m1 + tan * wid * .7, m1 + (0, -.0006, -.0006), m1 + d2 * L_ * .6]
-        fl += [(b_, b_ + 1, b_ + 4, b_ + 3), (b_ + 1, b_ + 2, b_ + 5, b_ + 4), (b_ + 2, b_, b_ + 3, b_ + 5), (b_ + 3, b_ + 4, b_ + 6), (b_ + 4, b_ + 5, b_ + 6), (b_ + 5, b_ + 3, b_ + 6)]
+    uc = tint[near_skin] * (1 - fade_) + BROW * 1.1 * fade_
+    for name, make, fc_b, col in (('Kf_under' + side, under, fu, uc), ('Kf_brow' + side, brow, fb, np.repeat([BROW * h[6] for h in HAIRS], 12, 0))):
+        o = add(name, make(s, 0, 0, 0), fc_b, col, .8)
+        if sum(p.normal.y for p in o.data.polygons) > 0: o.data.flip_normals()
+        for k, d in BROWS.items(): o.shape_key_add(name=k).data.foreach_set('co', np.array(make(s, *d)).ravel())
+        if name.startswith('Kf_brow'):
+            u_ = o.data.uv_layers.new(name='UVMap').data
+            for l in o.data.loops: h = l.vertex_index // 12; u_[l.index].uv = (.02 + .2 * (h * .618 % 1) + (l.vertex_index % 3) * .003, (l.vertex_index % 12 // 3) * .02 + h * .37 % 1)
+LR = np.random.default_rng(8); LASHES = [(f, LR.uniform(-.10, .10), LR.uniform(.85, 1.15)) for f in np.linspace(.10, 1, 30)]; LOWER = [(f, LR.uniform(-.1, .1), LR.uniform(.8, 1.2)) for f in np.linspace(.30, .97, 16)]
+def lid_edges(X, s, xs=None):
+    """The edges of the opening as seen from the front: the lowest skin of the upper lid and the highest of the lower one, column by column."""
+    tr = BVHTree.FromPolygons([tuple(v) for v in X], EYE_F); c = EL * (s, 1, 1); up_, low_, xs_ = [], [], np.linspace(-.036, .036, 73) if xs is None else xs
+    for x in xs_:
+        seen = []
+        for z in np.arange(-.032, .032, .0004):
+            if x * x + z * z >= R * R: continue
+            h = tr.ray_cast(Vector((c[0] + x * s, -.4, c[2] + z)), Vector((0, 1, 0)))[0]; ball = c[1] - math.sqrt(R * R - x * x - z * z)
+            if h is None or h.y > ball: seen.append(z)
+        if seen: cuts = [0] + [i + 1 for i in range(len(seen) - 1) if seen[i + 1] - seen[i] > .0006] + [len(seen)]; seen = max((seen[a:b_] for a, b_ in zip(cuts, cuts[1:])), key=len)
+        def at(z): h = tr.ray_cast(Vector((c[0] + x * s, -.4, c[2] + z)), Vector((0, 1, 0)))[0]; return np.array(h[:]) if h is not None else np.array((c[0] + x * s, c[1] - R, c[2] + z))
+        up_.append(at(max(seen) + .0006) if seen else None); low_.append(at(min(seen) - .0006) if seen else None)
+    return xs_, up_, low_
+EYE_F = [f for f in faces if np.linalg.norm(np.abs(C[list(f)].mean(0)) * (1, 0, 0) + C[list(f)].mean(0) * (0, 1, 1) - EL) < .075]; OPEN = {}
+for s in (1, -1): xs_, u_, l_ = lid_edges(C, s); q = [x for x, a in zip(xs_, u_) if a is not None]; OPEN[s] = np.linspace(min(q) + .0004, max(q) - .0004, 41); print('eye opening', s, min(q), max(q))
+def melt_(A, k=2):
+    A = A.copy()
+    for _ in range(k): A[1:-1] = .25 * A[:-2] + .5 * A[1:-1] + .25 * A[2:]
+    return A
+def lash(X, s, calm=True):
+    vs, fl = [], []
+    _, u_, l_ = lid_edges(X, s, OPEN[s]); _, u0, l0 = lid_edges(C, s, OPEN[s])
+    if calm:   # outside a blink the lids move together: an edge that runs away from its neighbors is a gap in the skin, not the lid
+        for E_, E0 in ((u_, u0), (l_, l0)):
+            mv = np.median([a - b for a, b in zip(E_, E0) if a is not None], 0)
+            for i, (a, b) in enumerate(zip(E_, E0)):
+                if a is None or np.linalg.norm(a - b - mv) > .006: E_[i] = b + mv
+    shut_ = [a if a is not None else b + (0, -.0008, .0004) for a, b in zip(u_, l0)]; A_, B_ = melt_(np.array(shut_)), melt_(np.array([a if a is not None else b for a, b in zip(l_, l0)]))
+    def at_(A, f): g = f * (len(A) - 1); i0 = min(int(g), len(A) - 2); return A[i0] + (A[i0 + 1] - A[i0]) * (g - i0), (A[i0 + 1] - A[i0]) / np.linalg.norm(A[i0 + 1] - A[i0])
+    A = A_; m_ = 40
+    for j in range(m_ + 1):   # the liner grows toward the outer corner and ends in a small wing
+        t = j / m_; q, _ = at_(A, t); k = min(1, .30 + t * 2) * (1 if t < .94 else 1 - (t - .94) / .06 * .5); long = .0002 + .0034 * t ** 2.5; vs += [q + (0, -.0004, -.0012 * k), q + (0, -.0018, .0010 * k), q + (s * long * .8, -.0012 - long * .5, .0008 * k + long * .55)]
+    fl += [(3 * j + a, 3 * j + 3 + a, 3 * j + 3 + (a + 1) % 3, 3 * j + (a + 1) % 3) for j in range(m_) for a in range(3)]
+    def hair_(q, tan, d1, d2, L_, wid):
+        b_ = len(vs)
+        for k in range(5):
+            u = k / 4; p = q + d1 * L_ * u * (1 - .5 * u) + d2 * L_ * .55 * u * u; w = wid * (1 - u) ** .7 + .00006; vs.extend([p - tan * w, p + tan * w, p + (0, -w, -w)])
+        fl.extend((b_ + 3 * k + a, b_ + 3 * k + (a + 1) % 3, b_ + 3 * k + 3 + (a + 1) % 3, b_ + 3 * k + 3 + a) for k in range(4) for a in range(3))
+    for f, r1, r2 in LASHES:
+        q, tan = at_(A, f); out_ = -.35 + 1.25 * f + r1; hair_(q + (0, -.0008, .0002), tan, np.array((s * out_ * .55, -.85, .30)), np.array((s * out_ * .55, -.15, 1.0)), (.0050 + .0068 * f ** .8) * r2, .00042)
+    B = B_
+    for f, r1, r2 in LOWER: q, tan = at_(B, f); hair_(q, tan, np.array((s * (-.2 + .9 * f + r1) * .5, -.75, -.45)), np.array((s * .3 * f, -.10, -.35)), .0032 * r2, .00020)
     return vs, fl
 for side, s in (('L', 1), ('R', -1)):
-    v0, f0 = lash(C, s); o = add('Kf_lash' + side, v0, f0 if s < 0 else [f[::-1] for f in f0], srgb('#160c09'), .7)
-    for k, d in (('Basis', 0), ('smile', smile), ('wow', wow), ('worry', worry), ('blink', lidv)): o.shape_key_add(name=k).data.foreach_set('co', np.array(lash(C + d, s)[0]).ravel())
+    v0, f0 = lash(C, s); o = add('Kf_lash' + side, v0, f0, srgb('#160c09'), .7)
+    for k, d in (('Basis', 0), ('smile', smile), ('wow', wow), ('worry', worry), ('blink', lidv)): o.shape_key_add(name=k).data.foreach_set('co', np.array(lash(C + d, s, k != 'blink')[0]).ravel())
 # --- last: slightly bigger eyes
 EYE = 1.07
 def warp(P):

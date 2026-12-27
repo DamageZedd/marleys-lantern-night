@@ -49,5 +49,7 @@ export type GameEvent =
   | { type: 'pour'; column: number; jar: Jar }
   | { type: 'land'; spot: number; from: 'jar' | number; chain: number }
   | { type: 'park'; slot: number; color: Color; count: number }
+  /** A waiting group flies on to a better place: from the tail to a branch that is free again. */
+  | { type: 'move'; from: number; slot: number; color: Color; count: number }
   | { type: 'win' }
   | { type: 'lose' };

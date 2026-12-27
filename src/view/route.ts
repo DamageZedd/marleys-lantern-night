@@ -32,7 +32,7 @@ const SWAT_MS = 210;
 /** The paw touches the jar this long after the swat begins. */
 const TOUCH_MS = 110;
 const LINGER_MS = 1300;
-const WALK_SPEED = 0.0056;
+const WALK_SPEED = 0.0042;
 const LONGEST_LEAP = 10;
 
 const distance = (a: Place, b: Place): number => Math.hypot(a.x - b.x, a.z - b.z);

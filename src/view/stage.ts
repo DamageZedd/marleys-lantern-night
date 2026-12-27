@@ -43,10 +43,23 @@ const TAP_SLOP_PX = 14;
 const TURN_PER_SCREEN = 3.6;
 /** Two fingers turn the village only once they clearly twist. */
 const TWIST_SLOP = 0.2;
+/** How far a finger can swing the camera around the table and up or down, in radians. */
+const MAX_YAW = 0.42;
 const MAX_PITCH = 0.16;
 const SLOW_FRAME_MS = 24;
 /** A finger that rests this long is only looking, so lifting it is not a tap. */
 const PEEK_MS = 450;
+
+export interface Swing {
+  yaw: number;
+  pitch: number;
+}
+
+/** Swings the camera along with a finger that moved by `dx` and `dy` pixels. */
+export function swing(from: Swing, dx: number, dy: number): Swing {
+  const within = (v: number, most: number): number => Math.max(-most, Math.min(most, v));
+  return { yaw: within(from.yaw - dx * 0.004, MAX_YAW), pitch: within(from.pitch + dy * 0.002, MAX_PITCH) };
+}
 
 export interface Fit {
   distance: number;
@@ -113,8 +126,8 @@ export class Stage {
   private canvas: HTMLCanvasElement;
   private fit: Fit = { distance: 40, shift: 0 };
   private targets: Object3D[] = [];
-  private pointers = new Map<number, { x: number; y: number; lastX: number; lastY: number; hit: Hit; dragged: boolean; at: number }>();
-  private pitch = 0;
+  private pointers = new Map<number, { x: number; y: number; lastX: number; lastY: number; hit: Hit; board: boolean; dragged: boolean; at: number }>();
+  private swung: Swing = { yaw: 0, pitch: 0 };
   private time = 0;
   private slowFor = 0;
   private averageFrame = 16;
@@ -123,6 +136,8 @@ export class Stage {
   private pinch: { far: number; x: number; y: number; angle: number; twist: number } | null = null;
   private focus: Focus | null = null;
   private near = { share: 0, at: new Vector3(), distance: 30, yaw: 0, lower: 0, spin: 0 };
+  /** The village on its tray. Only a finger that starts here turns it; anywhere else swings the camera. */
+  board: Object3D | null = null;
   /** Called while a finger turns the village, with the angle in radians, and with null when it lets go. */
   onTurn: (by: number | null) => void = () => {};
   /** Called when the player zooms in or out. */
@@ -280,8 +295,8 @@ export class Stage {
   private listen(): void {
     const { canvas, pointers } = this;
     canvas.addEventListener('pointerdown', (e) => {
-      const hit = this.pick(e.clientX, e.clientY);
-      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, hit, dragged: false, at: e.timeStamp });
+      const { hit, board } = this.pick(e.clientX, e.clientY);
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, hit, board, dragged: false, at: e.timeStamp });
       if (pointers.size === 1) this.onHold(hit);
       else {
         // Two fingers pinch. They never tap.
@@ -298,7 +313,8 @@ export class Stage {
       if (!p.dragged && Math.hypot(dx, dy) < TAP_SLOP_PX) return;
       if (!p.dragged) this.onHold(null);
       p.dragged = true;
-      const moved = { x: (e.clientX - p.lastX) / window.innerWidth, y: (e.clientY - p.lastY) / window.innerHeight };
+      const px = { x: e.clientX - p.lastX, y: e.clientY - p.lastY };
+      const moved = { x: px.x / window.innerWidth, y: px.y / window.innerHeight };
       p.lastX = e.clientX;
       p.lastY = e.clientY;
       if (this.focus) {
@@ -313,7 +329,7 @@ export class Stage {
         // Fingers moving clockwise turn the village clockwise.
         const by = this.pinch ? Math.atan2(Math.sin(this.pinch.angle - angle), Math.cos(this.pinch.angle - angle)) : 0;
         const twist = (this.pinch?.twist ?? 0) + by;
-        if (Math.abs(twist) > TWIST_SLOP) this.onTurn(by);
+        if (Math.abs(twist) > TWIST_SLOP && a.board && b.board) this.onTurn(by);
         this.pinch = { ...now, angle, twist: Math.abs(this.pinch?.twist ?? 0) > TWIST_SLOP ? this.pinch!.twist : twist };
         return;
       }
@@ -321,8 +337,8 @@ export class Stage {
         this.setZoom(panBy(this.zoom, moved.x, moved.y));
         return;
       }
-      this.onTurn(moved.x * TURN_PER_SCREEN);
-      this.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, dy * 0.002));
+      if (p.board) this.onTurn(moved.x * TURN_PER_SCREEN);
+      else this.swung = swing(this.swung, px.x, px.y);
     });
     const end = (e: PointerEvent, tapped: boolean): void => {
       const p = pointers.get(e.pointerId);
@@ -343,17 +359,20 @@ export class Stage {
     }, { passive: false });
   }
 
-  private pick(x: number, y: number): Hit {
+  /** What is under a point of the screen, and whether that is the board. */
+  private pick(x: number, y: number): { hit: Hit; board: boolean } {
     const ray = new Raycaster();
     ray.setFromCamera(new Vector2((x / window.innerWidth) * 2 - 1, 1 - (y / window.innerHeight) * 2), this.camera);
     const [first] = ray.intersectObjects(this.targets, false);
-    return first ? (first.object.userData.hit as Hit) : null;
+    const [board] = this.board ? ray.intersectObject(this.board, false) : [];
+    return { hit: first ? (first.object.userData.hit as Hit) : null, board: board !== undefined && (!first || board.distance < first.distance) };
   }
 
   private moveCamera(dt: number): void {
     this.time += dt;
-    if (![...this.pointers.values()].some((p) => p.dragged && this.zoom.scale <= 1.02)) {
-      this.pitch *= Math.exp(-dt / 220);
+    if (![...this.pointers.values()].some((p) => p.dragged && !p.board && this.zoom.scale <= 1.02)) {
+      const ease = Math.exp(-dt / 220);
+      this.swung = { yaw: this.swung.yaw * ease, pitch: this.swung.pitch * ease };
     }
     this.shakeFor = Math.max(0, this.shakeFor - dt);
     const calm = this.reducedMotion ? 0 : 1;
@@ -362,8 +381,8 @@ export class Stage {
       this.camera,
       this.fit,
       window.innerWidth / window.innerHeight,
-      calm * Math.sin(this.time / 3800) * 0.045 + jolt,
-      this.pitch + calm * Math.sin(this.time / 5300) * 0.012,
+      this.swung.yaw + calm * Math.sin(this.time / 3800) * 0.045 + jolt,
+      this.swung.pitch + calm * Math.sin(this.time / 5300) * 0.012,
       this.zoom,
     );
     this.moveCloser(dt);

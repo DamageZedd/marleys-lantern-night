@@ -138,3 +138,21 @@ test('nothing happens until Marley reaches the jar', () => {
   run(1550);
   expect(seen.length).toBe(2);
 });
+
+test('fireflies leave the tail after the branch is free, and fly there', () => {
+  const seen: string[] = [];
+  const playback = new Playback((e) => seen.push(e.type));
+  playback.push([
+    { type: 'pour', column: 0, jar: { color: 0, count: 1 } },
+    { type: 'land', spot: 0, from: 'jar', chain: 0 },
+    { type: 'land', spot: 1, from: 0, chain: 1 },
+    { type: 'move', from: 3, slot: 0, color: 2, count: 2 },
+  ]);
+  let flew = false;
+  for (let i = 0; i < 400 && !playback.idle; i++) {
+    playback.update(16);
+    flew ||= playback.flights().some((f) => f.event.type === 'move' && f.from === 3 && 'slot' in f.to && f.to.slot === 0);
+  }
+  expect(seen).toEqual(['pour', 'land', 'land', 'move']);
+  expect(flew).toBe(true);
+});
