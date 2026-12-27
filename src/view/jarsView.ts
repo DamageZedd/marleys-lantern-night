@@ -52,6 +52,7 @@ export class JarsView {
   private coming: { column: number; wait: number }[] = [];
   private arriving = [1, 1, 1];
   private useful = [false, false, false];
+  private help = 0;
   private held: number | null = null;
   private time = 0;
   private glass = new LatheGeometry(PROFILE.map(([r, y]) => new Vector2(r, y)), 36);
@@ -82,7 +83,12 @@ export class JarsView {
     return target.set(JAR_X[column], 1.5, JAR_Z);
   }
 
-  /** Jars with somewhere to go bounce and glow. The others rest. */
+  /** How strongly useful jars stand out, from 0 to 1. */
+  setHelp(help: number): void {
+    this.help = help;
+  }
+
+  /** Jars with somewhere to go bounce and glow once the player needs help. The others rest. */
   setUseful(useful: boolean[]): void {
     this.useful = useful;
   }
@@ -133,7 +139,7 @@ export class JarsView {
       const ease = 1 + 2.2 * s * s * s + 1.2 * s * s;
       const front = this.front[i];
       if (front) {
-        const live = this.useful[i] ? 1 : 0;
+        const live = this.useful[i] ? this.help : 0;
         const hop = live * Math.max(0, Math.sin(this.time / 260 - i * 0.7)) ** 3 * 0.16;
         const press = this.held === i ? 0.93 : 1;
         front.root.position.set(JAR_X[i] + (1 - ease) * NEXT.dx, hop + (1 - ease) * NEXT.y, JAR_Z + (1 - ease) * NEXT.dz);

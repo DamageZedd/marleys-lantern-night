@@ -21,6 +21,7 @@ import type { Closet } from './game/wardrobe.ts';
 import { WardrobeUi } from './wardrobeUi.ts';
 import { Gift } from './view/gift.ts';
 import { Fireflies } from './view/fireflies.ts';
+import { Hint } from './view/hint.ts';
 import { JarsView } from './view/jarsView.ts';
 import { Cast, HOME } from './view/marley.ts';
 import { loadModels } from './view/models.ts';
@@ -143,6 +144,7 @@ async function start(): Promise<void> {
     pointing = helping && best !== undefined ? best : null;
   }
   let pointing: number | null = null;
+  const hint = new Hint();
 
   function showWaiting(next: Group[]): void {
     waiting = next;
@@ -257,6 +259,7 @@ async function start(): Promise<void> {
     stage.showAll();
     flies.reset();
     lit = chain = peak = taps = 0;
+    hint.restart();
     tailUsed = false;
     showWaiting([]);
     cast.ask('idle');
@@ -264,7 +267,7 @@ async function start(): Promise<void> {
     applySettings();
     showProgress();
     guide();
-    if (number === 1) ui!.tip('Light starts at the golden lantern in the middle. Tap a glowing jar!');
+    if (number === 1) ui!.tip('Light starts at the golden lantern in the middle. Tap a jar!');
     else if (number === 8) teach('zoom', 'The village is growing! Pinch to zoom in for a closer look.', 6000);
     else if (number === 4) teach('peek', 'Not sure? Hold a jar to peek at where its fireflies go.', 6000);
     else if (number === 2) teach('color', 'Fireflies only light lanterns of their own color.', 5000);
@@ -277,6 +280,7 @@ async function start(): Promise<void> {
     if (result.events.length === 0) return;
     state = result.state;
     taps++;
+    hint.restart();
     if (state.status === 'won') {
       earnedCoins = coinsFor(paws(state), settings.paws[current.number] ?? 0);
       settings = withResult(settings, current.number, paws(state));
@@ -475,10 +479,12 @@ async function start(): Promise<void> {
     stage.setGlow(village.share);
     cast.update(dt);
     village.update(dt);
+    hint.update(dt, playing && state.status === 'playing' && playback.idle && !ui!.menuOpen && !dressing.open);
+    jars.setHelp(hint.shown);
     jars.update(dt);
     flies.update(dt);
     gift.update(dt);
-    ui!.hand(playing && !zoomedIn && pointing !== null && playback.idle ? stage.toScreen(jars.top(pointing, point)) : null);
+    ui!.hand(playing && !zoomedIn && hint.shown > 0 && pointing !== null && playback.idle ? stage.toScreen(jars.top(pointing, point)) : null);
   });
   home();
   void cast.dresser.wear(settings.closet.worn);
