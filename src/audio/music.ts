@@ -1,8 +1,8 @@
 /** Lo-fi beats from "BEAT TAPE 42." by your best friend jippy. */
 export const TRACKS = Array.from({ length: 10 }, (_, i) => `music/${String(i + 1).padStart(2, '0')}.ogg`);
 
-/** Quiet enough that the bells of the landing fireflies stay on top. */
-const VOLUME = 0.42;
+/** The loudest the slider goes. The middle keeps the bells of the landing fireflies on top. */
+const LOUDEST = 0.84;
 /** The share of the volume that stays while a game sound plays. */
 const DIP = 0.6;
 const FADE_STEP_MS = 40;
@@ -12,7 +12,7 @@ export class Music {
   private readonly make: () => HTMLAudioElement;
   private player: HTMLAudioElement | null = null;
   private queue: string[] = [];
-  private on = true;
+  private volume = 0.5;
   private away = false;
   private playing = false;
   private broken = 0;
@@ -26,10 +26,10 @@ export class Music {
 
   /** Phones only allow music after a tap, so this runs on every tap. */
   unlock(): void {
-    if (!this.on || this.away || this.playing || this.broken >= TRACKS.length) return;
+    if (this.volume === 0 || this.away || this.playing || this.broken >= TRACKS.length) return;
     if (!this.player) {
       this.player = this.make();
-      this.player.volume = VOLUME;
+      this.player.volume = LOUDEST * this.volume;
       this.player.onended = () => {
         this.broken = 0;
         this.next();
@@ -42,8 +42,12 @@ export class Music {
     } else this.start();
   }
 
-  setOn(on: boolean): void {
-    this.on = on;
+  /** From 0, which is off, to 1. */
+  setVolume(volume: number): void {
+    if (volume === this.volume) return;
+    this.volume = volume;
+    clearInterval(this.fade);
+    if (this.player) this.player.volume = LOUDEST * volume * (Date.now() < this.dipUntil ? DIP : 1);
     this.follow();
   }
 
@@ -59,11 +63,13 @@ export class Music {
     if (until <= this.dipUntil) return;
     this.dipUntil = until;
     clearTimeout(this.dipEnd);
-    this.dipEnd = setTimeout(() => this.fadeTo(VOLUME, 700), ms);
-    this.fadeTo(VOLUME * DIP, 120);
+    this.dipEnd = setTimeout(() => this.fadeTo(1, 700), ms);
+    this.fadeTo(DIP, 120);
   }
 
-  private fadeTo(to: number, ms: number): void {
+  /** Fades to a share of the volume that the player chose. */
+  private fadeTo(share: number, ms: number): void {
+    const to = LOUDEST * this.volume * share;
     const { player } = this;
     if (!player) return;
     clearInterval(this.fade);
@@ -79,7 +85,7 @@ export class Music {
 
   private follow(): void {
     if (!this.player) return;
-    if (this.on && !this.away) this.unlock();
+    if (this.volume > 0 && !this.away) this.unlock();
     else {
       this.playing = false;
       this.player.pause();

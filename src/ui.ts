@@ -66,7 +66,7 @@ export class Ui {
     };
     find('win-box').onclick = () => actions.wardrobe(find('win-box').dataset.buy === 'true');
     find<HTMLInputElement>('sound').onchange = (e) => actions.change({ muted: !(e.target as HTMLInputElement).checked });
-    find<HTMLInputElement>('music').onchange = (e) => actions.change({ music: (e.target as HTMLInputElement).checked });
+    find<HTMLInputElement>('music').oninput = (e) => actions.change({ music: Number((e.target as HTMLInputElement).value) / 100 });
     find<HTMLInputElement>('calm').onchange = (e) => actions.change({ reducedMotion: (e.target as HTMLInputElement).checked });
     find<HTMLInputElement>('symbols').onchange = (e) => actions.change({ strongSymbols: (e.target as HTMLInputElement).checked });
   }
@@ -129,7 +129,9 @@ export class Ui {
   settings(settings: Settings, level: number, season: string): void {
     document.body.classList.toggle('calm', settings.reducedMotion);
     find<HTMLInputElement>('sound').checked = !settings.muted;
-    find<HTMLInputElement>('music').checked = settings.music;
+    const slider = find<HTMLInputElement>('music');
+    slider.value = String(Math.round(settings.music * 100));
+    slider.style.setProperty('--filled', `${slider.value}%`);
     find<HTMLInputElement>('calm').checked = settings.reducedMotion;
     find<HTMLInputElement>('symbols').checked = settings.strongSymbols;
     for (const purse of document.querySelectorAll('[data-coins]')) purse.textContent = String(settings.closet.coins);

@@ -57,15 +57,15 @@ test('a phone that refuses the first try plays on the next tap', async () => {
   expect(player.paused).toBe(false);
 });
 
-test('switching music off pauses it, and on resumes the same track', () => {
+test('sliding the music to zero pauses it, and back up resumes the same track', () => {
   const { player, music } = made();
   music.unlock();
-  music.setOn(false);
+  music.setVolume(0);
   expect(player.paused).toBe(true);
   music.unlock();
   expect(player.paused).toBe(true);
   const track = player.src;
-  music.setOn(true);
+  music.setVolume(0.5);
   expect(player.paused).toBe(false);
   expect(player.src).toBe(track);
 });
@@ -117,4 +117,21 @@ test('broken files are skipped, but it does not try forever', () => {
   music.unlock();
   for (let i = 0; i < 100; i++) player.onerror!();
   expect(player.played.length).toBeLessThanOrEqual(TRACKS.length + 1);
+});
+
+test('the slider changes the volume right away, also while a sound dips it', () => {
+  vi.useFakeTimers();
+  const { player, music } = made();
+  music.setVolume(1);
+  music.unlock();
+  const loud = player.volume;
+  music.setVolume(0.25);
+  expect(player.volume).toBeCloseTo(loud / 4, 5);
+  music.dip(500);
+  vi.advanceTimersByTime(300);
+  expect(player.volume).toBeLessThan(loud / 4);
+  music.setVolume(1);
+  vi.advanceTimersByTime(3000);
+  expect(player.volume).toBeCloseTo(loud, 5);
+  expect(loud).toBeLessThanOrEqual(1);
 });

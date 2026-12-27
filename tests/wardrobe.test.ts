@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { ITEMS } from '../src/game/catalog.ts';
 import { BOX_PRICE, coinsFor, NOTHING, openBox, SLOTS, wear } from '../src/game/wardrobe.ts';
 import type { Closet } from '../src/game/wardrobe.ts';
@@ -9,8 +9,8 @@ const rich = (coins = 100_000): Closet => ({ coins, owned: [], worn: NOTHING });
 test('there are 100 hats, collars, outfits and pairs of shoes, each with a model and a picture', () => {
   for (const slot of SLOTS) expect(ITEMS.filter((i) => i.slot === slot).length).toBe(100);
   expect(new Set(ITEMS.map((i) => i.name)).size).toBe(ITEMS.length);
-  for (const { shape } of ITEMS) expect(existsSync(`public/models/wear/${shape}.glb`), shape).toBe(true);
-  for (const { paint } of ITEMS) for (const color of paint) expect(color).toMatch(/^#[0-9a-f]{6}$/);
+  for (const { id } of ITEMS) expect(existsSync(`public/models/wear/${id}.bin`), id).toBe(true);
+  for (const { accents } of ITEMS) for (const color of accents) expect(color).toMatch(/^#[0-9a-f]{6}$/);
   expect(new Set(ITEMS.map((i) => i.id)).size).toBe(ITEMS.length);
   for (const { id } of ITEMS) expect(existsSync(`public/art/wear/${id}.webp`), id).toBe(true);
 });
@@ -91,4 +91,16 @@ test('within a rarity every item has the same chance, in no fixed order', () => 
     });
     expect(new Set(found).size).toBe(all.length);
   }
+});
+
+/** The points of a packed model, without its colors. */
+function shapeOf(id: string): string {
+  const file = readFileSync(`public/models/wear/${id}.bin`);
+  const [points, , groups, bones] = new Uint32Array(file.buffer.slice(file.byteOffset, file.byteOffset + 16));
+  const from = 40 + groups * 12 + bones * 12;
+  return file.subarray(16, 40).toString('hex') + file.subarray(from, from + points * 6).toString('base64');
+}
+
+test('no two items share a model: nothing is only a new color', () => {
+  expect(new Set(ITEMS.map((i) => shapeOf(i.id))).size).toBe(ITEMS.length);
 });

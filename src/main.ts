@@ -53,10 +53,10 @@ function storage(): Storage | null {
 async function start(): Promise<void> {
   let ui: Ui | null = null;
   const showLoading = (share: number): void => document.querySelector('#load i')?.setAttribute('style', `width:${Math.round(share * 100)}%`);
-  const [{ models, kaitlyn, marley }] = await Promise.all([loadModels(showLoading), document.fonts.load('700 40px Fredoka').catch(() => [])]);
+  const [{ models, kaitlyn, marley, furniture: apartment }] = await Promise.all([loadModels(showLoading), document.fonts.load('700 40px Fredoka').catch(() => [])]);
   const stage = new Stage(document.querySelector<HTMLCanvasElement>('#game')!);
   const { scene } = stage;
-  room(scene, models);
+  room(scene, apartment);
   const cast = new Cast(stage, marley, kaitlyn);
   const gift = new Gift(scene, { x: HOME.x - 2.6, z: HOME.z + 2.6 });
   /** The room, Kaitlyn, Marley and the gift box. Everything added after this belongs to the game on the table. */
@@ -117,8 +117,8 @@ async function start(): Promise<void> {
 
   function applySettings(): void {
     sound.setMuted(settings.muted);
-    sound.setHum(!settings.music);
-    music.setOn(settings.music);
+    sound.setHum(settings.music === 0);
+    music.setVolume(settings.music);
     stage.reducedMotion = settings.reducedMotion;
     flies.reducedMotion = settings.reducedMotion;
     village.setStrongSymbols(settings.strongSymbols);
@@ -264,11 +264,12 @@ async function start(): Promise<void> {
     applySettings();
     showProgress();
     guide();
-    if (number === 1) ui!.tip('Tap a glowing jar!');
+    if (number === 1) ui!.tip('Light starts at the golden lantern in the middle. Tap a glowing jar!');
     else if (number === 8) teach('zoom', 'The village is growing! Pinch to zoom in for a closer look.', 6000);
     else if (number === 4) teach('peek', 'Not sure? Hold a jar to peek at where its fireflies go.', 6000);
     else if (number === 2) teach('color', 'Fireflies only light lanterns of their own color.', 5000);
     else if (number === 3) teach('wires', 'Light travels along the wires. Tap a lantern to see what it is linked to.', 6500);
+    else teach('outward', 'Light starts at the golden lantern in the middle and spreads outward. Shining lanterns can be lit next.', 6500);
   }
 
   function pour(column: number): void {
@@ -290,7 +291,7 @@ async function start(): Promise<void> {
     village.pick(null);
     playback.push(result.events, wait);
     guide();
-    if (current.number === 1 && taps === 1) ui!.tip('Light every lantern!', 3000);
+    if (current.number === 1 && taps === 1) ui!.tip('Now spread the light outward, one lantern at a time!', 3600);
   }
 
   /** The lantern under a finger, if there is one. */

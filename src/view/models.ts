@@ -118,10 +118,10 @@ async function readActor(file: string, strandsOf: string, pictures: string): Pro
   return { root: scene, meshes, bones, poses, lifts };
 }
 
-export async function loadModels(progress: (done: number) => void): Promise<{ models: Models; kaitlyn: Actor; marley: Actor }> {
+export async function loadModels(progress: (done: number) => void): Promise<{ models: Models; kaitlyn: Actor; marley: Actor; furniture: Object3D }> {
   const loader = new TextureLoader();
   let done = 0;
-  const total = NAMES.length + 2;
+  const total = NAMES.length + 3;
   const step = <T>(value: T): T => {
     progress(++done / total);
     return value;
@@ -142,6 +142,7 @@ export async function loadModels(progress: (done: number) => void): Promise<{ mo
   };
   const kaitlyn = readActor('models/kaitlyn.glb', 'K_hair', 'hair').then(step);
   const marley = readActor('models/marley.glb', 'M_fur', 'fur').then(step);
+  const furniture = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('models/room.glb').then(({ scene }) => step(scene));
   const entries = await Promise.all(
     NAMES.map(async (name): Promise<[ModelName, Model]> => {
       const [{ geometry, size }, map, normalMap] = await Promise.all([readMesh(name), picture(`${name}_color`, true), picture(`${name}_normal`, false)]);
@@ -150,7 +151,7 @@ export async function loadModels(progress: (done: number) => void): Promise<{ mo
     }),
   );
   const models = Object.fromEntries(entries) as Models;
-  return { models, kaitlyn: await kaitlyn, marley: await marley };
+  return { models, kaitlyn: await kaitlyn, marley: await marley, furniture: await furniture };
 }
 
 /** One copy of a model, scaled to a height. */

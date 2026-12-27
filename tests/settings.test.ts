@@ -25,7 +25,7 @@ test('saving to blocked storage does not crash', () => {
 test('saved progress loads back unchanged', () => {
   let text = '';
   const store = { getItem: () => text, setItem: (_k: string, v: string) => void (text = v) };
-  const mine = { ...DEFAULTS, muted: true, music: false, level: 57, paws: { 1: 3, 56: 2 } as Record<number, 1 | 2 | 3>, seen: ['wait'] };
+  const mine = { ...DEFAULTS, muted: true, music: 0.2, level: 57, paws: { 1: 3, 56: 2 } as Record<number, 1 | 2 | 3>, seen: ['wait'] };
   saveSettings(store, mine);
   expect(loadSettings(store)).toEqual(mine);
 });
@@ -41,8 +41,12 @@ test('a win opens the next level, keeps the best paws, and never goes backward',
   expect(DEFAULTS.paws).toEqual({});
 });
 
-test('music starts on for saves made before there was music', () => {
-  expect(loadSettings({ getItem: () => '{"level":9}' }).music).toBe(true);
+test('the music volume loads back, also from saves that only knew on and off', () => {
+  const load = (music: unknown) => loadSettings({ getItem: () => JSON.stringify({ level: 9, music }) }).music;
+  expect(load(0.8)).toBe(0.8);
+  expect(load(0)).toBe(0);
+  expect(load(false)).toBe(0);
+  for (const other of [true, undefined, 'loud', -1, 7]) expect(load(other)).toBe(DEFAULTS.music);
 });
 
 test('coins and clothes load back, and damaged ones are dropped', () => {
@@ -60,10 +64,10 @@ test('players who were here before coins get some for the levels they won', () =
 });
 
 test('a new game starts at level 1 but keeps coins, clothes and settings', () => {
-  const old = { ...DEFAULTS, level: 30, music: false, paws: { 3: 2 } as Record<number, 2>, closet: { ...DEFAULTS.closet, coins: 55, owned: ['hat_party'] } };
+  const old = { ...DEFAULTS, level: 30, music: 0.2, paws: { 3: 2 } as Record<number, 2>, closet: { ...DEFAULTS.closet, coins: 55, owned: ['hat_party'] } };
   const fresh = newJourney(old);
   expect(fresh.level).toBe(1);
   expect(fresh.paws).toEqual({});
   expect(fresh.closet).toEqual(old.closet);
-  expect(fresh.music).toBe(false);
+  expect(fresh.music).toBe(0.2);
 });

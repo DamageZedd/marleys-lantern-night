@@ -17,7 +17,7 @@ def at_(it, y, a, up=0):
 def chest(it, z, x=0, up=0):
     if not hasattr(it, 'zt'): it.zt = next(z_ for z_ in np.arange(1.0, .5, -.004) if it.shell.ray_cast(Vector((0, -2, z_)), Vector((0, 1, 0)))[0]) - .022   # the top of the chest; heights are given as if it were .94
     z = .56 + (z - .56) * (it.zt - .56) / .38
-    for dz in np.arange(0, .2, .006):
+    for dz in list(np.arange(0, .2, .006)) + list(np.arange(0, -.3, -.006)):
         h_, n_, _, _ = it.shell.ray_cast(Vector((x, -2, z - dz)), Vector((0, 1, 0)))
         if h_: return h_ + n_ * up, n_, h_
 def hood(it, r=.060, zone=A, mat='cloth', lining=B):  # a soft hood lying on the shoulders
@@ -59,7 +59,7 @@ d.done()
 def wing(it, s, outline, anchor, zone, sweep=.55, lift=0, thick=.012, mat='cloth', edge=B, size=1.32, pin=None):
     K = Matrix.Translation(anchor) @ Matrix.Rotation(s * -sweep, 4, 'Z') @ Matrix.Rotation(s * lift, 4, 'Y') @ Matrix.Scale(size, 4); pts = [(s * x, z) for x, z in outline]; V, F = slab(pts, thick, thick * .4); it.add(V, F, zone, mat, K, pin=pin); it.add([(x, -y, z) for x, y, z in V], F, zone, mat, K, pin=pin); it.add(*tube([(x, 0, z) for x, z in pts], .008, 6, True), edge, mat, K, pin=pin); return K
 def blob(cx, cz, rx, rz, rot, n=26): return [(cx + rx * math.cos(t) * math.cos(rot) - rz * math.sin(t) * math.sin(rot), cz + rx * math.cos(t) * math.sin(rot) + rz * math.sin(t) * math.cos(rot)) for t in np.linspace(0, 6.283, n, endpoint=False)]
-def back(it, y=-.12, x=.05): p, n_, h_ = at_(it, y, 0); return h_ + Vector((x, 0, -.012)), h_
+def back(it, y=-.12, x=.05): p, n_, h_ = at_(it, y, 0); return h_ + Vector((x, 0, -.034)), h_
 d = dress('bee', .022)
 for s in (1, -1): a_, h_ = back(d, -.12, s * .035); wing(d, s, blob(.155, .155, .175, .085, .80), a_, D, pin=h_, mat='shine'); wing(d, s, blob(.12, .055, .125, .060, .30), a_, D, pin=h_, mat='shine')
 d.done()
@@ -82,7 +82,7 @@ for s in (1, -1): Q_ = [chest(d, .93 - .13 * u, s * (.045 + .012 * u), .007) for
 p, n_, h_ = at_(d, -.05, 0); d.add(*slab(heart(.075), .014, .010), C, at=facing(p, n_ + Vector((0, .0, 0))) if abs(n_.z) < .9 else Matrix.Translation(p) @ Matrix.Rotation(-1.571, 4, 'X') @ Matrix.Rotation(3.1416, 4, 'Z'), pin=h_); d.done()
 def loop_at(it, y, up): return [q for a in np.linspace(-math.pi, math.pi, 73)[:-1] for q in [at_(it, y, a, up)[0]] if q]
 def skirt(it, y, out, zone, waves=22, seed=0):
-    P = loop_at(it, y, -.002); n = len(P); m = 5; V = []; c = Vector((0, y, .84)); N_ = n * 3
+    P = loop_at(it, y, -.030); n = len(P); m = 5; V = []; c = Vector((0, y, .84)); N_ = n * 3
     for i in range(N_):
         p = P[i // 3].lerp(P[(i // 3 + 1) % n], (i % 3) / 3); o = Vector((p.x, 0, p.z - .84)); o.normalize(); up = .45 + .55 * max(0, min(1, (p.z - .62) / .35)); w_ = math.sin(i / N_ * 6.283 * waves + seed)
         for k in range(m): f = k / (m - 1); V.append(p + o * (out * f * up) + Vector((0, .10 * f ** 1.4 * up + w_ * .020 * f, 0)) + o * (w_ * .008 * f))

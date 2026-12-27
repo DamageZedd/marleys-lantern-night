@@ -22,21 +22,22 @@ class Shoe(Item):
             s.put([p for q in R_ for p in q] + [(0, -.02, 0)], [(i * n + k, i * n + (k + 1) % n, (i + 1) * n + (k + 1) % n, (i + 1) * n + k) for i in range(len(R_) - 1) for k in range(n)] + [(8 * n, (k + 1) % n, k) for k in range(n)], sole, 'shine' if mat == 'shine' else 'cloth')
         if trim is not None: s.put(*tube(s.top, r, 9, True), trim, mat)
         inner = [sect(-.050, .080, shaft - .012, z)[k] for z in (s.up - .003, s.up - .05) for k in range(n)]; s.put(inner, [(k, (k + 1) % n, n + (k + 1) % n, n + k) for k in range(n)], D)
-    def put(s, V, F, zone, mat='cloth', at=None, mirror=False): s.raw.append(([at @ Vector(v) for v in V] if at is not None else [Vector(v) for v in V], F, zone, mat))
+    def put(s, V, F, zone, mat='cloth', at=None, mirror=False): s.raw.append(([at @ Vector(v) for v in V] if at is not None else [Vector(v) for v in V], F, zone, mat, getattr(s, 'onfoot', False)))
     def add2(s, V, F, zone, mat='cloth', at=None, smooth=True, pin=None): s.put(V, F, zone, mat, at)
     def toe(s, x, e, up=0):  # a point on the toes: e = 0 is the front, 90 the top
         e = math.radians(e); c = Vector((x, -.060, .045)); d = Vector((0, -math.cos(e), math.sin(e))); h_, n_, _, _ = s.tree.ray_cast(c + d * .4, -d); n_ = n_ if n_.dot(d) > 0 else -n_; return h_ + n_ * up, n_
     def side(s, z, y=.02): h_, n_, _, _ = s.tree.ray_cast(Vector((.4, y, z)), Vector((-1, 0, 0))); return h_, (n_ if n_.x > 0 else -n_)
     def rear(s, z): h_, n_, _, _ = s.tree.ray_cast(Vector((.001, .4, z)), Vector((0, -1, 0))); return h_
     def finish(s):
+        s.raw = [([v + d for v in V], F, z, m, q) for (V, F, z, m, q), d in zip(s.raw, glue([(q[0], q[1]) for q in s.raw], .005))]
         adder = Item.add
         for sgn, fr in FEET:
             c, d = SPOT[(sgn, fr)]; k = 'LR'[sgn < 0]; low, high = ('paw' + k, 'fore' + k) if fr else ('toe' + k, 'foot' + k)
-            for V, F, zone, mat in s.raw:
+            for V, F, zone, mat, onfoot in s.raw:
                 W = [Vector((v.x * sgn + c.x, v.y + c.y, v.z)) for v in V]; m = bpy.data.meshes.new('t'); m.from_pydata(W, [], F); m.update(); bm = bmesh.new(); bm.from_mesh(m); bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bm.to_mesh(m); bm.free(); o = s.take(bpy.data.objects.new('t', m), (lambda cc, p, z_=zone: z_(cc)) if callable(zone) else zone, mat)
                 zc = sum(v.z for v in V) / len(V); hard = len(V) < 700 and max(v.z for v in V) - min(v.z for v in V) < .09 and not (len(V) == 44 * 2)
                 a, b_ = o.vertex_groups.new(name=low), o.vertex_groups.new(name=high)
-                for i, v in enumerate(V): w = 0 if s.up < .17 else smooth(((zc if hard else v.z) - .128) / .07); a.add([i], 1 - w, 'REPLACE'); b_.add([i], w, 'REPLACE')
+                for i, v in enumerate(V): w = 0 if s.up < .17 or onfoot else smooth(((zc if hard else v.z) - .128) / .07); a.add([i], 1 - w, 'REPLACE'); b_.add([i], w, 'REPLACE')
         return Item.done(s)
 Shoe.add = Shoe.add2
 def eyes(h, e=50, gap=.034, r=.0125, z=D): [(h.add(*ball(h.toe(q * gap, e, .003)[0], r, 8), z, 'shine'), h.add(*ball(h.toe(q * gap, e, .003)[0] + Vector((.004, -.008, .008)), r * .34, 5), B, 'shine')) for q in (1, -1)]
@@ -87,7 +88,7 @@ h.add(*tube(Q_, lambda f: .050 * (1 - f) ** .75 + .010, 16), A); bell(h, Matrix.
 for i in range(9): p = h.top[int(i * 44 / 9)]; o_ = (p - c); o_.z = 0; o_.normalize(); dn = (o_ * .55 + Vector((0, 0, -.84))).normalized(); W = dn.cross(o_).normalized(); U = W.cross(dn); V, F = ball((0, 0, 0), 1, 9); h.add([p + dn * (x * .036 + .022) + W * (y * .030 * (1 - .55 * x)) + U * (z * .010) for x, y, z in V], F, B)
 h.add(*tube(h.top, .013, 9, True), B); h.finish()
 h = Shoe('cowboy', .225, H=.078, sole=D, trim=B, flare=.012, thick=.026); p, n_ = h.side(.165); h.add(*slab(star(.042), .013, .008), C, 'gold', facing(p, n_)); capper(h, B, 4); [h.add(*tube([h.side(.11 + .010 * k + .030 * abs(math.sin(u * 2)), -.040 + u * .055)[0] for u in np.linspace(0, 2, 15)], .0045, 6), B) for k in (0, 1)]; p = h.rear(.070); h.add(*tube([p + Vector((0, -.006, 0)), p + Vector((0, .034, .004))], .0095, 8), C, 'gold'); K = Matrix.Translation(p + Vector((0, .040, .004))) @ Matrix.Rotation(1.571, 4, 'Z'); V, F = slab(star(.032, 6, .55), .008, .004); h.add(V, F, C, 'gold', K); h.add([(x, -y, z) for x, y, z in V], F, C, 'gold', K); h.finish()
-h = Shoe('roller', .180, sole=B, trim=B, thick=.036); laces(h, (52, 66, 80)); h.raw = [([v + Vector((0, 0, .030)) for v in V], F, z, m) for V, F, z, m in h.raw]; h.put(*block(.090, .235, .012, .034, .009), D, 'shine', Matrix.Translation((0, -.026, 0)))
+h = Shoe('roller', .180, sole=B, trim=B, thick=.036); laces(h, (52, 66, 80)); h.raw = [([v + Vector((0, 0, .030)) for v in V], F, z, m, q) for V, F, z, m, q in h.raw]; h.put(*block(.090, .235, .012, .034, .009), D, 'shine', Matrix.Translation((0, -.026, 0)))
 for y in (-.105, .055):
     h.put(*tube([(-.070, y, .020), (.070, y, .020)], .0085, 8), D, 'shine')
     for q in (1, -1): V, F = lathe(soft([(.004, -.018), (.018, -.018), (.026, -.012), (.0265, .012), (.018, .018), (.004, .018)], 4), 26); h.put([(z, y_, x) for x, y_, z in V], F, C, 'shine', Matrix.Translation((q * .066, y, .0255))); h.put(*ball((q * .086, y, .0255), .009, 8), B, 'shine')

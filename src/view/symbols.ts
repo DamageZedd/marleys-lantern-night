@@ -74,6 +74,46 @@ export function symbolTexture(color: number): CanvasTexture {
 }
 
 /** A soft round glow. */
+/** A small golden flag that says where the light begins. */
+export function startTexture(): CanvasTexture {
+  const g = canvas(256, 128);
+  g.font = '700 60px Fredoka, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.lineJoin = 'round';
+  g.fillStyle = '#5a2d12';
+  g.beginPath();
+  g.roundRect(18, 8, 220, 84, 42);
+  g.moveTo(104, 88);
+  g.lineTo(128, 124);
+  g.lineTo(152, 88);
+  g.fill();
+  g.fillStyle = '#ffd45e';
+  g.beginPath();
+  g.roundRect(25, 15, 206, 70, 35);
+  g.moveTo(110, 82);
+  g.lineTo(128, 112);
+  g.lineTo(146, 82);
+  g.fill();
+  g.fillStyle = '#5a2d12';
+  g.fillText('START', 128, 53);
+  return texture(g);
+}
+
+/** A thin, soft ring that grows out of a lantern. */
+export function ringTexture(): CanvasTexture {
+  const g = canvas(128);
+  g.strokeStyle = '#fff';
+  for (const [width, alpha] of [[13, 0.18], [8, 0.45], [4, 1]]) {
+    g.globalAlpha = alpha;
+    g.lineWidth = width;
+    g.beginPath();
+    g.arc(64, 64, 54, 0, 7);
+    g.stroke();
+  }
+  return texture(g);
+}
+
 export function glowTexture(): CanvasTexture {
   const g = canvas(128);
   const fade = g.createRadialGradient(64, 64, 0, 64, 64, 64);

@@ -5,7 +5,8 @@ export type Paws = 0 | 1 | 2 | 3;
 
 export interface Settings {
   muted: boolean;
-  music: boolean;
+  /** The volume of the music, from 0 (off) to 1. */
+  music: number;
   reducedMotion: boolean;
   strongSymbols: boolean;
   /** The highest level that is open. */
@@ -20,7 +21,7 @@ export interface Settings {
 
 export const KEY = 'marleys-lantern-night-2';
 
-export const DEFAULTS: Settings = { muted: false, music: true, reducedMotion: false, strongSymbols: false, level: 1, paws: {}, closet: { coins: 0, owned: [], worn: NOTHING }, seen: [] };
+export const DEFAULTS: Settings = { muted: false, music: 0.5, reducedMotion: false, strongSymbols: false, level: 1, paws: {}, closet: { coins: 0, owned: [], worn: NOTHING }, seen: [] };
 
 export function loadSettings(store: Pick<Storage, 'getItem'> | null): Settings {
   let saved: Partial<Record<keyof Settings, unknown>> = {};
@@ -39,7 +40,7 @@ export function loadSettings(store: Pick<Storage, 'getItem'> | null): Settings {
   const level = typeof saved.level === 'number' && Number.isInteger(saved.level) && saved.level > 0 ? saved.level : 1;
   return {
     muted: saved.muted === true,
-    music: saved.music !== false,
+    music: readVolume(saved.music),
     reducedMotion: saved.reducedMotion === true,
     strongSymbols: saved.strongSymbols === true,
     level,
@@ -47,6 +48,12 @@ export function loadSettings(store: Pick<Storage, 'getItem'> | null): Settings {
     closet: readCloset(saved.closet, level),
     seen: Array.isArray(saved.seen) ? saved.seen.filter((s): s is string => typeof s === 'string') : [],
   };
+}
+
+/** Older saves only knew music on or off. */
+function readVolume(saved: unknown): number {
+  if (saved === false) return 0;
+  return typeof saved === 'number' && saved >= 0 && saved <= 1 ? saved : DEFAULTS.music;
 }
 
 /** Records a win: opens the next level and keeps the best paws. */

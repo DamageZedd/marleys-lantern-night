@@ -1,7 +1,5 @@
-import { Color, Mesh, MeshStandardMaterial, Skeleton, SkinnedMesh } from 'three';
+import { BufferAttribute, BufferGeometry, Color, DoubleSide, Mesh, MeshStandardMaterial, SkinnedMesh } from 'three';
 import type { Object3D } from 'three';
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { BY_ID } from '../game/catalog.ts';
 import type { Item, Pattern, Slot } from '../game/catalog.ts';
 import { SLOTS } from '../game/wardrobe.ts';
@@ -70,6 +68,46 @@ const PATTERN_CODE = `
     #endif
   }`;
 
+const KINDS = ['W_cloth', 'W_shine', 'W_gold', 'W_glow'];
+
+/** Reads the packed format written by tools/models/pack.py: one geometry with a group for each kind of surface. */
+async function readWear(name: string, boneIndex: (name: string) => number): Promise<{ geometry: BufferGeometry; kinds: string[] }> {
+  const response = await fetch(`models/wear/${name}.bin`);
+  if (!response.ok) throw new Error(`Could not load ${name}`);
+  const data = await response.arrayBuffer();
+  const [points, corners, groups, bones] = new Uint32Array(data, 0, 4);
+  const box = new Float32Array(data, 16, 6);
+  let at = 40;
+  const geometry = new BufferGeometry();
+  const kinds: string[] = [];
+  for (let g = 0; g < groups; g++, at += 12) {
+    const [kind, start, count] = new Uint32Array(data, at, 3);
+    geometry.addGroup(start, count, g);
+    kinds.push(KINDS[kind]);
+  }
+  const names = Array.from({ length: bones }, (_, i) => new TextDecoder().decode(new Uint8Array(data, at + i * 12, 12)).replace(/\0+$/, ''));
+  at += bones * 12;
+  const packed = new Uint16Array(data, at, points * 3);
+  const position = new Float32Array(points * 3);
+  for (let i = 0; i < position.length; i++) position[i] = box[i % 3] + (packed[i] / 65535) * box[3 + (i % 3)];
+  at = (at + points * 6 + 3) & ~3;
+  const small = new Int8Array(data, at, points * 3);
+  const normal = Float32Array.from(small, (n) => n / 127);
+  at = (at + points * 3 + 3) & ~3;
+  const color = new Uint8Array(data, at, points * 4);
+  at += points * 4;
+  const index = names.map(boneIndex);
+  const joints = Uint16Array.from(new Uint8Array(data, at, points * 4), (j) => index[j] ?? 0);
+  at += points * 4;
+  geometry.setAttribute('position', new BufferAttribute(position, 3));
+  geometry.setAttribute('normal', new BufferAttribute(normal, 3));
+  geometry.setAttribute('paint', new BufferAttribute(color, 4, true));
+  geometry.setAttribute('skinIndex', new BufferAttribute(joints, 4));
+  geometry.setAttribute('skinWeight', new BufferAttribute(new Uint8Array(data, at, points * 4), 4, true));
+  geometry.setIndex(new BufferAttribute(new Uint16Array(data, at + points * 4, corners), 1));
+  return { geometry, kinds };
+}
+
 const LOOKS: Record<string, { roughness: number; metalness: number; env: number }> = {
   W_cloth: { roughness: 0.88, metalness: 0, env: 0.5 },
   W_shine: { roughness: 0.24, metalness: 0, env: 1.5 },
@@ -77,22 +115,22 @@ const LOOKS: Record<string, { roughness: number; metalness: number; env: number 
   W_glow: { roughness: 0.4, metalness: 0, env: 0.6 },
 };
 
-/** The models store which part of the item a point belongs to. The paint decides its color. */
+/** The models carry their real colors. Half-clear paint marks the cloth that gets the pattern. */
 function painted(kind: string, item: Item): MeshStandardMaterial {
   const { roughness, metalness, env } = LOOKS[kind] ?? LOOKS.W_cloth;
-  const look = new MeshStandardMaterial({ roughness, metalness, envMapIntensity: env, vertexColors: true, transparent: true });
-  const [a, b, c, d] = item.paint.map((hex) => ({ value: new Color(hex) }));
+  const look = new MeshStandardMaterial({ roughness, metalness, envMapIntensity: env, transparent: true, side: DoubleSide });
+  const [b, c] = item.accents.map((hex) => ({ value: new Color(hex) }));
   const pattern = PATTERNS.indexOf(item.pattern);
   look.defines = { ...look.defines, PATTERN: pattern };
   look.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { paintA: a, paintB: b, paintC: c, paintD: d });
-    shader.vertexShader = shader.vertexShader.replace('void main() {', 'varying vec3 vRest;\nvoid main() {').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;');
+    Object.assign(shader.uniforms, { paintB: b, paintC: c });
+    shader.vertexShader = shader.vertexShader.replace('void main() {', 'attribute vec4 paint; varying vec4 vPaint; varying vec3 vRest;\nvoid main() {').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;\nvPaint = paint;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('void main() {', `varying vec3 vRest; uniform vec3 paintA, paintB, paintC, paintD;\n${PATTERN_CODE}\nvoid main() {`)
+      .replace('void main() {', `varying vec3 vRest; varying vec4 vPaint; uniform vec3 paintB, paintC;\n${PATTERN_CODE}\nvoid main() {`)
       .replace('#include <color_fragment>', `
-        vec3 part = clamp(vColor.rgb, 0.0, 1.0);
+        vec3 real = pow(vPaint.rgb, vec3(2.2));
         vec2 flatUv = ${FLAT[item.slot]} / ${PATTERN_SIZE[item.slot].toFixed(3)};
-        diffuseColor.rgb = patterned(flatUv, paintA, paintB, paintC) * part.r + paintB * part.g + paintC * part.b + paintD * max(0.0, 1.0 - part.r - part.g - part.b);
+        diffuseColor.rgb = vPaint.a < 0.75 ? patterned(flatUv, real, paintB, paintC) : real;
         ${kind === 'W_cloth' ? `// A fine weave, so cloth never looks like plastic.
         vec3 thread = sin(vRest * 640.0); float weave = thread.x * thread.y + thread.y * thread.z;
         diffuseColor.rgb *= 0.94 + 0.055 * weave * (1.0 - smoothstep(0.002, 0.006, fwidth(vRest.x) + fwidth(vRest.y)));` : ''}`)
@@ -104,19 +142,25 @@ function painted(kind: string, item: Item): MeshStandardMaterial {
   return look;
 }
 
+interface Wear {
+  geometry: BufferGeometry;
+  kinds: string[];
+}
+
 const isSkinned = (o: Object3D): o is SkinnedMesh => o instanceof SkinnedMesh;
 
 /** Puts clothes on Marley. Models are fetched the first time they are worn. */
 export class Dresser {
   readonly fur: Fur;
   private marley: Actor;
-  private shapes = new Map<string, Promise<SkinnedMesh[]>>();
-  private on = new Map<Slot, { id: string; meshes: SkinnedMesh[] }>();
+  private shapes = new Map<string, Promise<Wear>>();
+  private on = new Map<Slot, { id: string; mesh: SkinnedMesh }>();
   private wish = 0;
-  private loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  private body: SkinnedMesh;
 
   constructor(marley: Actor) {
     this.marley = marley;
+    this.body = marley.meshes.find(isSkinned)!;
     this.fur = new Fur(marley.meshes.filter(isSkinned));
   }
 
@@ -124,51 +168,48 @@ export class Dresser {
   async wear(worn: Worn): Promise<void> {
     const wish = ++this.wish;
     const items = SLOTS.map((slot) => (worn[slot] ? BY_ID.get(worn[slot]!) : undefined)).filter((i): i is Item => i !== undefined);
-    const parts = await Promise.all(items.map((item) => this.shape(item.shape).catch(() => null)));
+    const parts = await Promise.all(items.map((item) => this.shape(item.id).catch(() => null)));
     if (wish !== this.wish) return;
     let changed = false;
     for (const slot of SLOTS) {
       const now = this.on.get(slot);
       const at = items.findIndex((i) => i.slot === slot);
       const item = items[at];
-      const models = item ? parts[at] : null;
-      if (now?.id === item?.id && (models || !item)) continue;
+      const model = item ? parts[at] : null;
+      if (now?.id === item?.id && (model || !item)) continue;
       changed = true;
-      if (now) for (const mesh of now.meshes) {
-        mesh.removeFromParent();
-        (mesh.material as MeshStandardMaterial).dispose();
+      if (now) {
+        now.mesh.removeFromParent();
+        for (const look of now.mesh.material as MeshStandardMaterial[]) look.dispose();
       }
       this.on.delete(slot);
-      if (item && models) this.on.set(slot, { id: item.id, meshes: models.map((model) => this.fit(model, item)) });
+      if (item && model) this.on.set(slot, { id: item.id, mesh: this.fit(model, item) });
     }
-    if (changed) this.fur.cover([...this.on].flatMap(([slot, { meshes }]) => meshes.map((m) => ({ points: m.geometry.attributes.position.array, tight: slot === 'outfit' || slot === 'shoes' }))));
+    if (changed) this.fur.cover([...this.on].map(([slot, { mesh }]) => ({ points: mesh.geometry.attributes.position.array, tight: slot === 'outfit' || slot === 'shoes' })));
   }
 
-  /** Only the parts that belong to one slot, for taking pictures. */
-  parts(slot: Slot): SkinnedMesh[] {
-    return this.on.get(slot)?.meshes ?? [];
-  }
-
-  private shape(name: string): Promise<SkinnedMesh[]> {
+  private shape(name: string): Promise<Wear> {
     let model = this.shapes.get(name);
     if (!model) {
-      model = this.loader.loadAsync(`models/wear/${name}.glb`).then(({ scene }) => {
-        const found: SkinnedMesh[] = [];
-        scene.traverse((o) => {
-          if (isSkinned(o)) found.push(o);
-        });
-        return found;
-      });
+      model = readWear(name, (bone) => this.body.skeleton.bones.findIndex((b) => b.name === bone));
       model.catch(() => this.shapes.delete(name)); // Try again next time.
       this.shapes.set(name, model);
+      // A few recent ones stay in memory; the rest are read again when they are worn.
+      if (this.shapes.size > 24) {
+        const worn = new Set([...this.on.values()].map((o) => o.id));
+        const old = [...this.shapes.keys()].find((k) => k !== name && !worn.has(k));
+        if (old) {
+          void this.shapes.get(old)!.then(({ geometry }) => geometry.dispose(), () => {});
+          this.shapes.delete(old);
+        }
+      }
     }
     return model;
   }
 
-  private fit(model: SkinnedMesh, item: Item): SkinnedMesh {
-    const mesh = new SkinnedMesh(model.geometry, painted((model.material as MeshStandardMaterial).name, item));
-    const bones = model.skeleton.bones.map((b) => this.marley.bones.get(b.name) ?? this.marley.bones.get('hips')!);
-    mesh.bind(new Skeleton(bones, model.skeleton.boneInverses), model.bindMatrix);
+  private fit({ geometry, kinds }: Wear, item: Item): SkinnedMesh {
+    const mesh = new SkinnedMesh(geometry, kinds.map((kind) => painted(kind, item)));
+    mesh.bind(this.body.skeleton, this.body.bindMatrix);
     mesh.frustumCulled = false;
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.renderOrder = 8.005;

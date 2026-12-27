@@ -25,11 +25,12 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { onScreen } from '../game/levels.ts';
 import type { Level } from '../game/levels.ts';
 import { rng } from '../game/random.ts';
+import { reachable } from '../game/rules.ts';
 import type { Season } from '../game/village.ts';
 import { copy } from './models.ts';
 import type { Models } from './models.ts';
 import { ground, streamPoints, toTexture, wood } from './paint.ts';
-import { glowTexture, HEX, symbolTexture } from './symbols.ts';
+import { glowTexture, HEX, ringTexture, startTexture, symbolTexture } from './symbols.ts';
 
 /** Half the diagonal of the tray in the scene, whatever the size of the village. */
 const REACH = 5.35;
@@ -40,6 +41,7 @@ const UP = new Vector3(0, 1, 0);
 /** The way to the camera, in the village. Lanterns are drawn this far toward it, so they look the same but no roof covers them. */
 const TOWARD = new Vector3(0.5, Math.SQRT1_2, 0.5).multiplyScalar(1.3);
 const WIRE = new Color('#f3e6cf');
+const WIRE_READY = new Color('#ffe2a0').multiplyScalar(1.15);
 const WIRE_LIT = new Color('#ffcf4a').multiplyScalar(1.5);
 const WIRE_CHOSEN = new Color('#ffffff').multiplyScalar(2);
 const WOOD = toLazy(() => toTexture(wood('#8a5530', '#3f2210', 3, 8), 1));
@@ -67,6 +69,13 @@ export class TownView {
   private wanted!: Float32Array;
   private flash!: Float32Array;
   private hint!: Float32Array;
+  /** 1 for lanterns that light could reach next, fading to 0 for the ones that are still too far. */
+  private ready!: Float32Array;
+  private next = new Set<number>();
+  /** Sparks that run along the wires, from the light to the lanterns that come next. */
+  private sparks!: InstancedMesh;
+  /** The golden lantern in the middle, where everything begins. */
+  private heart!: { group: Group; orb: Mesh; glow: Mesh; rings: Mesh<PlaneGeometry, MeshBasicMaterial>[]; flag: Mesh<PlaneGeometry, MeshBasicMaterial> };
   /** Wires between lanterns that are next to each other. -1 stands for the lamp in the square. */
   private links: [number, number][] = [];
   private wires!: InstancedMesh;
@@ -137,6 +146,11 @@ export class TownView {
   setLit(spot: number): void {
     this.wanted[spot] = 1;
     this.flash[spot] = 1;
+    this.lookAhead();
+  }
+
+  private lookAhead(): void {
+    this.next = new Set(reachable(this.level.town, this.wanted));
   }
 
   /** Shows where a jar would send its fireflies. */
@@ -170,6 +184,8 @@ export class TownView {
     this.darkFor = 0;
     this.pick(null);
     for (const h of this.houses) h.awake = 0;
+    this.lookAhead();
+    this.ready.fill(0);
   }
 
   update(dtMs: number): void {
@@ -193,9 +209,12 @@ export class TownView {
     for (let i = 0; i < spots.length; i++) {
       this.lit[i] += (this.wanted[i] - this.lit[i]) * Math.min(1, dt / 120);
       this.flash[i] *= Math.exp(-dt / 230);
+      this.ready[i] += ((this.next.has(i) && this.darkFor <= 0 ? 1 : 0) - this.ready[i]) * Math.min(1, dt / 260);
       this.place(i);
     }
     this.links.forEach((link, i) => this.placeWire(link, i));
+    this.placeHeart();
+    this.sparks.instanceMatrix.needsUpdate = true;
     this.wires.instanceMatrix.needsUpdate = this.casings.instanceMatrix.needsUpdate = true;
     this.wires.instanceColor!.needsUpdate = true;
     for (const mesh of [this.orbs, this.glows, this.halos, ...this.marks.map((m) => m.mesh)]) mesh.instanceMatrix.needsUpdate = true;
@@ -217,19 +236,22 @@ export class TownView {
     const lit = this.lit[i];
     const flash = this.flash[i];
     const chosen = this.picked !== null && this.near.has(i) ? Math.min(1, this.pickedFor / 250) : 0;
-    const grow = (0.86 + chosen * (0.34 + 0.08 * Math.sin(this.time / 110)) + lit * 0.24 + flash * 0.6 + this.hint[i] * 0.4) * this.orbScale;
+    // Lanterns that come next breathe; the ones too far away stay small and dim.
+    const ready = this.ready[i];
+    const breath = 0.5 + 0.5 * Math.sin(this.time / 260 + i * 0.9);
+    const grow = (0.72 + ready * (0.20 + 0.09 * breath) + chosen * (0.34 + 0.08 * Math.sin(this.time / 110)) + lit * 0.38 + flash * 0.6 + this.hint[i] * 0.4) * this.orbScale;
     const y = s.y + this.hint[i] * 0.07;
 
     // Every lantern that is out looks the same, in its own dim color. Lit ones shine.
     this.matrix.compose(this.position.set(s.x, y, s.z), this.turn, this.size.setScalar(grow));
     this.orbs.setMatrixAt(i, this.matrix);
-    this.color.copy(this.gray).lerp(base, Math.max(lit, 0.55)).multiplyScalar(0.62 + chosen * 0.45 + lit * 0.73 + flash * 1.2);
+    this.color.copy(this.gray).lerp(base, Math.max(lit, 0.34 + ready * 0.6)).multiplyScalar(0.40 + ready * (0.42 + 0.14 * breath) + chosen * 0.45 + lit * 0.95 + flash * 1.2);
     this.orbs.setColorAt(i, this.color);
 
-    const shine = (lit * 1.55 + this.hint[i] * 1.2 + flash * 2.2) * (1 + 0.05 * Math.sin(this.time / 330 + i * 1.7));
+    const shine = (lit * 1.55 + ready * (0.18 + 0.25 * breath) + this.hint[i] * 1.2 + flash * 2.2) * (1 + 0.05 * Math.sin(this.time / 330 + i * 1.7));
     this.matrix.compose(this.position.set(s.x + 0.12, y + 0.05, s.z + 0.12), this.faceCamera, this.size.setScalar(0.9 + shine * 0.95));
     this.glows.setMatrixAt(i, this.matrix);
-    this.color.copy(base).multiplyScalar(lit * Math.max(0.36, 0.55 * this.shareOfLight) + this.hint[i] * 0.7 + flash * 0.8);
+    this.color.copy(base).multiplyScalar(lit * Math.max(0.36, 0.55 * this.shareOfLight) + ready * (0.07 + 0.09 * breath) + this.hint[i] * 0.7 + flash * 0.8);
     this.glows.setColorAt(i, this.color);
 
     this.matrix.compose(this.position.set(spot.x, 0.035, spot.z), this.flat, this.size.setScalar(2.9 * (lit + flash * 0.5) + 0.001));
@@ -264,7 +286,61 @@ export class TownView {
     this.matrix.compose(this.position, this.wireTurn, this.wireSize.set(thick * 2.1, free, thick * 2.1));
     this.casings.setMatrixAt(i, this.matrix);
     this.color.copy(WIRE).lerp(WIRE_LIT, lit).lerp(WIRE_CHOSEN, chosen);
+    // The way ahead: a wire from the light to a lantern that comes next, with a spark running outward.
+    const [from, to] = b < 0 || this.lit[b] > 0.5 ? [q, a] : [p, b];
+    const source = b < 0 ? 1 : Math.max(this.lit[a], this.lit[b]);
+    const way = to < 0 ? 0 : this.ready[to] * (source > 0.5 ? 1 : 0) * (1 - lit);
+    if (way > 0.01) this.color.lerp(WIRE_READY, way);
     this.wires.setColorAt(i, this.color);
+    const run = (this.time / 1050 + i * 0.37) % 1;
+    const goal = to < 0 ? p : spots[to];
+    this.position.set(from.x + (goal.x - from.x) * run, from.y + (goal.y - from.y) * run, from.z + (goal.z - from.z) * run).addScaledVector(TOWARD, 1.06);
+    this.matrix.compose(this.position, this.faceCamera, this.wireSize.setScalar(Math.max(0.0001, way * Math.sin(run * Math.PI) * 0.95 * this.orbScale)));
+    this.sparks.setMatrixAt(i, this.matrix);
+  }
+
+  /** The middle lantern beats like a heart. Its flag stays until the first lights are on. */
+  private placeHeart(): void {
+    const { group, orb: ball, glow, rings, flag } = this.heart;
+    const beat = Math.max(0, Math.sin(this.time / 420)) ** 6;
+    const dark = this.darkFor > 0 ? 0.35 : 1;
+    ball.scale.setScalar((1.42 + 0.10 * beat) * this.orbScale);
+    glow.scale.setScalar((3.0 + 0.7 * beat) * this.orbScale * dark);
+    rings.forEach((ring, i) => {
+      const t = (this.time / 2100 + i / rings.length) % 1;
+      ring.scale.setScalar((1.1 + t * 3.1) * this.orbScale);
+      ring.material.opacity = 0.85 * (1 - t) ** 1.5 * Math.min(1, t * 8) * (this.share > 0.97 ? 0 : 1);
+    });
+    const waiting = this.wanted.every((w) => w === 0) && this.darkFor <= 0 ? 1 : 0;
+    flag.material.opacity += (waiting - flag.material.opacity) * 0.12;
+    flag.visible = flag.material.opacity > 0.02;
+    flag.scale.setScalar(1.75 * this.orbScale * (0.94 + 0.05 * Math.sin(this.time / 300)));
+    flag.position.y = (1.02 + 0.07 * Math.sin(this.time / 300)) * this.orbScale;
+    group.visible = this.rise > 0.5;
+  }
+
+  private buildHeart(): void {
+    const { start } = this.level.village;
+    const group = new Group();
+    group.position.set(start.x + TOWARD.x, start.y + TOWARD.y, start.z + TOWARD.z);
+    const flat = (map: MeshBasicMaterial['map'], color: string, order: number, add = true): Mesh<PlaneGeometry, MeshBasicMaterial> => {
+      const mesh = new Mesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({ map, color, transparent: true, depthWrite: false, ...(add ? { blending: AdditiveBlending } : {}) }));
+      mesh.quaternion.copy(this.markTurn);
+      mesh.renderOrder = order;
+      group.add(mesh);
+      return mesh;
+    };
+    const glow = flat(glowTexture(), '#b86a14', 5);
+    const gold = new Mesh(orb(), new MeshStandardMaterial({ color: '#ffb52e', emissive: '#ff8a0a', emissiveIntensity: 0.42, roughness: 0.2, envMapIntensity: 2.4 }));
+    group.add(gold);
+    const ring = ringTexture();
+    const rings = [0, 1].map(() => flat(ring, '#ffd46a', 6));
+    const flag = flat(startTexture(), '#ffffff', 9, false);
+    flag.geometry = new PlaneGeometry(1, 0.5);
+    flag.material.depthTest = false;
+    flag.material.opacity = 0;
+    this.heart = { group, orb: gold, glow, rings, flag };
+    this.root.add(group);
   }
 
   private buildTray(): void {
@@ -441,7 +517,7 @@ export class TownView {
   private buildLanterns(): void {
     const { spots } = this.level.town;
     const n = spots.length;
-    [this.lit, this.wanted, this.flash, this.hint] = Array.from({ length: 4 }, () => new Float32Array(n));
+    [this.lit, this.wanted, this.flash, this.hint, this.ready] = Array.from({ length: 5 }, () => new Float32Array(n));
     const glass = new MeshStandardMaterial({ roughness: 0.22, metalness: 0, envMapIntensity: 2.2 });
     // Lanterns glow on their own, by their own color.
     glass.onBeforeCompile = (shader) => {
@@ -468,7 +544,10 @@ export class TownView {
     this.wires.renderOrder = 5;
     this.casings = new InstancedMesh(this.wires.geometry.clone(), new MeshBasicMaterial({ color: '#3a2416', transparent: true, opacity: 0.8, depthTest: false, depthWrite: false }), this.wires.count);
     this.casings.renderOrder = 4;
-    for (const mesh of [this.casings, this.wires, this.orbs, this.glows, this.halos, ...this.marks.map((m) => m.mesh)]) {
+    this.sparks = new InstancedMesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({ map: glowTexture(), color: '#ffdf8a', transparent: true, blending: AdditiveBlending, depthTest: false, depthWrite: false }), this.wires.count);
+    this.sparks.renderOrder = 6;
+    this.buildHeart();
+    for (const mesh of [this.casings, this.wires, this.sparks, this.orbs, this.glows, this.halos, ...this.marks.map((m) => m.mesh)]) {
       mesh.frustumCulled = false;
       this.root.add(mesh);
     }

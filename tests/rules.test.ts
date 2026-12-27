@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { newGame, openSpots, paws, tap } from '../src/game/rules.ts';
+import { newGame, openSpots, paws, reachable, tap } from '../src/game/rules.ts';
 import { B, line, play, R, sevenBlue } from './helpers.ts';
 
 test('chains release waiting groups and win', () => {
@@ -62,4 +62,11 @@ test('open spots are sorted by distance from the lamp', () => {
   expect(town.distance).toEqual([1, 2, 3]);
   expect(openSpots(town, [false, false, false], R)).toEqual([0]);
   expect(openSpots(town, [true, true, false], B)).toEqual([2]);
+});
+
+test('light spreads outward from the middle, one step at a time', () => {
+  const town = line([R, B, R, B]);
+  expect(reachable(town, [false, false, false, false])).toEqual([0]);
+  expect(reachable(town, [true, false, false, false])).toEqual([1]);
+  expect(reachable(town, [true, true, true, true])).toEqual([]);
 });

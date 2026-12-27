@@ -27,6 +27,11 @@ export function newGame(town: Town, columns: Jar[][]): GameState {
   };
 }
 
+/** Lanterns that light could reach next: beside the middle lantern, or beside one that is lit. */
+export function reachable(town: Town, lit: ArrayLike<boolean | number>): number[] {
+  return town.spots.filter((s) => !lit[s.id] && (town.lampNeighbors.includes(s.id) || s.neighbors.some((n) => lit[n]))).map((s) => s.id);
+}
+
 export function openSpots(town: Town, lit: boolean[], color: Color): number[] {
   return town.spots
     .filter(

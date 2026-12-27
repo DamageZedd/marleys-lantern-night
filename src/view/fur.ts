@@ -104,7 +104,7 @@ export class Fur {
             .replace('#include <begin_vertex>', `#include <begin_vertex>
               vRest = position;
               vFluff = fluff * (1.0 - cover.x);
-              transformed += objectNormal * (vFluff * height - 0.022 * cover.y);
+              transformed += objectNormal * (vFluff * height - 0.034 * cover.y);
               // Hair grows out, then falls down and back.
               transformed += vec3(0.0, -0.75, -0.55) * vFluff * height * height * 0.62;`);
           shader.fragmentShader = shader.fragmentShader
@@ -182,7 +182,7 @@ function squeeze(look: MeshStandardMaterial): void {
   const name = look.customProgramCacheKey();
   look.onBeforeCompile = (shader, renderer) => {
     before.call(look, shader, renderer);
-    shader.vertexShader = shader.vertexShader.replace('void main() {', 'attribute vec2 cover;\nvoid main() {').replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed -= objectNormal * 0.022 * cover.y;');
+    shader.vertexShader = shader.vertexShader.replace('void main() {', 'attribute vec2 cover;\nvoid main() {').replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed -= objectNormal * 0.034 * cover.y;');
   };
   look.customProgramCacheKey = () => `${name}squeeze`;
 }

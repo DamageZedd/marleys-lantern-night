@@ -12,7 +12,7 @@ rig.animation_data.action = None
 for b in rig.pose.bones: b.matrix_basis = Matrix.Identity(4)
 FUR = [i for i, m in enumerate(body.data.materials) if m.name in ('M_fur', 'M_face')]
 tree = BVHTree.FromPolygons([v.co for v in body.data.vertices], [tuple(p.vertices) for p in body.data.polygons if p.material_index in FUR])
-def srgb(h): h = h.lstrip('#'); c = np.array([int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]); return np.where(c < .04045, c / 12.92, ((c + .055) / 1.055) ** 2.4)
+def srgb(h): h = h.lstrip('#'); h = ''.join(x * 2 for x in h) if len(h) == 3 else h; c = np.array([int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]); return np.where(c < .04045, c / 12.92, ((c + .055) / 1.055) ** 2.4)
 def material(name, rough, metal=0, glow=0):
     m = bpy.data.materials.get(name) or bpy.data.materials.new(name); m.use_nodes = True; N = m.node_tree.nodes; bs = next(x for x in N if x.type == 'BSDF_PRINCIPLED'); at = N.new('ShaderNodeAttribute'); at.attribute_name = 'Col'; m.node_tree.links.new(at.outputs['Color'], bs.inputs['Base Color']); bs.inputs['Roughness'].default_value = rough; bs.inputs['Metallic'].default_value = metal; m.use_backface_culling = False
     if glow: m.node_tree.links.new(at.outputs['Color'], bs.inputs['Emission Color']); bs.inputs['Emission Strength'].default_value = glow
@@ -33,9 +33,12 @@ class Item:
         a = m.attributes.new('Col', 'FLOAT_COLOR', 'CORNER')
         for p in m.polygons:
             p.use_smooth = smooth; p.material_index = 0; c = color(p.center, p) if callable(color) else color
-            for l in p.loop_indices: a.data[l].color = (*c, 1)
+            for l in p.loop_indices: a.data[l].color = c if len(c) == 4 else (*c, 1)
         s.parts.append(o); return o
     def done(s):
+        if len(s.parts) > 1 and 'glue' in globals() and not isinstance(s, globals().get('Shoe', tuple)):
+            for o, d in zip(s.parts, glue([([v.co.copy() for v in o.data.vertices], [tuple(p.vertices) for p in o.data.polygons]) for o in s.parts], .006)):
+                if d.length: o.data.transform(Matrix.Translation(d))
         for o in s.parts:
             if s.bone and not o.vertex_groups: o.vertex_groups.new(name=s.bone).add(range(len(o.data.vertices)), 1, 'REPLACE')
             elif not o.vertex_groups: stick(o, o.get('pin'))
@@ -91,6 +94,15 @@ def cut(planes, stripes_=(), grow=.022, smooth=6, keep=None):
     bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.material_index not in FUR], context='FACES'); bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
     for co, no in planes: bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=co, plane_no=no, clear_outer=True)
     if keep: bmesh.ops.delete(bm, geom=[f for f in bm.faces if not keep(f.calc_center_median())], context='FACES')
+    left_, islands = set(bm.faces), []   # scraps cut from the tail are thrown away
+    while left_:
+        st = [left_.pop()]; isl = list(st)
+        while st:
+            for e in st.pop().edges:
+                for f in e.link_faces:
+                    if f in left_: left_.discard(f); st.append(f); isl.append(f)
+        islands.append(isl)
+    big_ = max(len(i) for i in islands); bmesh.ops.delete(bm, geom=[f for i in islands if len(i) < big_ * .15 for f in i], context='FACES')
     bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS'); bm.normal_update(); N = {v: v.normal.copy() for v in bm.verts}
     for _ in range(4): N = {v: (N[v] + sum((N[e.other_vert(v)] for e in v.link_edges), Vector())).normalized() for v in bm.verts}
     for v in bm.verts: v.co += N[v] * grow

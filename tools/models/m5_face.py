@@ -49,7 +49,16 @@ for i in wi:
         seen.add(k); c.append(k); st += nb[k]
     c = np.array(c); root = V[c[np.argsort(np.abs(V[c, 0]))[:2]]].mean(0); h = T.ray_cast(Vector((root[0], -2, root[2])), Vector((0, 1, 0)))[0]
     if h: V[c] += np.array(h[:]) + (0, .022, 0) - root
-lids[:, 2] *= 1.13; lids[:, 1] -= .006 * (np.linalg.norm(lids, axis=1) > .003)
+# eyelids: the skin above each eye slides down over it, the same way on both sides
+T = BVHTree.FromPolygons([Vector(v) for v in V], F); lids = np.zeros_like(V); LOWZ, TOPZ, EYEH = EZ - .074, EZ + .150, .148
+for i in np.flatnonzero(front > .2):
+    x, y, z = V[i]; dx = abs(abs(x) - EX) / .100; side = 1 if x > 0 else -1
+    if dx >= 1 or not LOWZ < z < TOPZ: continue
+    open_ = math.sqrt(1 - dx * dx); lo, hi = EZ - .074 * open_, EZ - .074 * open_ + EYEH * open_; thin = lo + .004 * open_
+    if z <= lo: continue
+    nz = lo + (z - lo) * .027 if z < hi else thin + (z - hi) * (TOPZ - thin) / (TOPZ - hi)
+    h = T.ray_cast(Vector((x, -2, nz)), Vector((0, 1, 0)))[0]
+    if h: lids[i] = (0, h.y - .006 * open_ - y, nz - z)
 for d, v in zip(K['Basis'].data, V): d.co = v
 for d, v in zip(K['shut'].data, V + lids): d.co = v
 m.vertices.foreach_set('co', V.ravel()); m.update()

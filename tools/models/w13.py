@@ -1,6 +1,7 @@
 # the attachment check, pictures, and one small file per item
 DEF = {'hat': ('#e8557f', '#fff0da', '#ffc53a', '#33304a')}
 def paint_preview(o):
+    if o.name in globals().get('META', {}): return
     pal = [srgb(x) for x in ('#e8557f', '#fff0da', '#ffc53a', '#3a3350')]
     a = o.data.attributes['Col']; n = len(a.data); c = np.empty(n * 4, np.float32); a.data.foreach_get('color', c); c = c.reshape(-1, 4); z = np.concatenate([c[:, :3], 1 - c[:, :3].sum(1, keepdims=True)], 1).clip(0, 1); keep = c.copy(); c[:, :3] = z @ np.array(pal); a.data.foreach_set('color', c.ravel().astype(np.float32)); return keep
 def posed(name): act = bpy.data.actions['M_' + name]; rig.animation_data.action = act; rig.animation_data.action_slot = act.slots[0]; S.frame_set(1); vl.update(); return bpy.context.evaluated_depsgraph_get()
