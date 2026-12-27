@@ -76,6 +76,19 @@ public class PhotosPlugin extends Plugin {
         }
     }
 
+    @PluginMethod
+    public void shareText(PluginCall call) {
+        try {
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("text/plain");
+            send.putExtra(Intent.EXTRA_TEXT, call.getString("text", ""));
+            getActivity().startActivity(Intent.createChooser(send, null));
+            call.resolve();
+        } catch (RuntimeException e) {
+            call.reject("The message could not be shared", e);
+        }
+    }
+
     /** Only letters, digits, dots and dashes, so a name can never point to another folder. */
     private String name(PluginCall call) {
         return call.getString("name", "Marley.jpg").replaceAll("[^A-Za-z0-9.-]", "-");

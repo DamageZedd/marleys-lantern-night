@@ -11,8 +11,8 @@ function check(text: string): string {
 }
 
 /** Everything worth keeping, as text that survives any chat or note app. Sound and display choices stay with the phone. */
-export function toCode({ level, paws, closet, seen }: Settings): string {
-  const body = btoa(JSON.stringify({ level, paws, closet, seen })).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+export function toCode({ level, paws, closet, tonight, seen }: Settings): string {
+  const body = btoa(JSON.stringify({ level, paws, closet, tonight, seen })).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   return `${MARK}.${body}.${check(body)}`;
 }
 
@@ -22,8 +22,8 @@ export function fromCode(code: string, now: Settings): Settings | null {
   const [mark, body, sum] = code.replace(/\s+/g, '').split('.');
   if (mark !== MARK || !body || sum !== check(body)) return null;
   try {
-    const { level, paws, closet, seen } = readSettings(JSON.parse(atob(body.replace(/-/g, '+').replace(/_/g, '/'))));
-    return { ...now, level, paws, closet, seen };
+    const { level, paws, closet, tonight, seen } = readSettings(JSON.parse(atob(body.replace(/-/g, '+').replace(/_/g, '/'))));
+    return { ...now, level, paws, closet, tonight, seen };
   } catch {
     return null;
   }

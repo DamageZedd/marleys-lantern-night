@@ -25,6 +25,7 @@
       <p class="ribbon" id="win-hint"></p>
       <p id="win-coins" class="coins big"></p>
       <button id="next" class="green" type="button">Next Level</button>
+      <button id="win-share" class="night" type="button" hidden>Share my result</button>
       <button id="win-box" class="purple" type="button"></button>
       <button id="replay" class="wood" type="button">Play again</button>
     </section>
@@ -33,14 +34,29 @@
       <p id="lose-hint"></p>
       <button id="retry" class="green" type="button">Try Again</button>
     </section>
+    <section id="splash">
+      <h1 class="gold">Marley's<br />Lantern Night</h1>
+      <div id="load"><i></i></div>
+      <p id="loading">Waking up the fireflies…</p>
+      <nav id="home" hidden>
+        <button id="play" class="green" type="button"></button>
+        <button id="tonight" class="night" type="button" hidden></button>
+        <button id="wardrobe-open" class="purple" type="button">Wardrobe <span class="coins" data-coins></span></button>
+        <div class="pair">
+          <button id="new-game" class="wood" type="button">New Game</button>
+          <button id="settings" class="wood" type="button">Settings</button>
+        </div>
+        <button id="have-code" class="wood" type="button">Use a backup code</button>
+      </nav>
+    </section>
     <section id="menu" class="card" hidden>
-      <h2>Marley's Lantern Night</h2>
+      <h2 id="menu-title">Marley's Lantern Night</h2>
       <div id="levels"></div>
       <label><input id="sound" type="checkbox" /> Sound effects</label>
       <label class="slider">Music <input id="music" type="range" min="0" max="100" step="5" /></label>
       <label><input id="calm" type="checkbox" /> Less motion</label>
       <label><input id="symbols" type="checkbox" /> Bigger color symbols</label>
-      <div class="pair">
+      <div id="menu-ways" class="pair">
         <button id="to-wardrobe" class="wood" type="button">Wardrobe</button>
         <button id="to-home" class="wood" type="button">Main menu</button>
       </div>
@@ -49,17 +65,6 @@
         <button id="to-wipe" class="red" type="button">Delete everything</button>
       </div>
       <button id="close" class="green" type="button">Back to the game</button>
-    </section>
-    <section id="splash">
-      <h1 class="gold">Marley's<br />Lantern Night</h1>
-      <div id="load"><i></i></div>
-      <p id="loading">Waking up the fireflies…</p>
-      <nav id="home" hidden>
-        <button id="play" class="green" type="button"></button>
-        <button id="wardrobe-open" class="purple" type="button">Wardrobe <span class="coins" data-coins></span></button>
-        <button id="new-game" class="wood" type="button">New Game</button>
-        <button id="have-code" class="wood" type="button">Use a backup code</button>
-      </nav>
     </section>
     <section id="sure" class="card" hidden>
       <h2>Start over?</h2>

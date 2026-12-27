@@ -91,6 +91,7 @@ export function makeCard(source: CanvasImageSource, from: { x: number; y: number
 interface PhotosPlugin {
   save(options: { data: string; name: string }): Promise<void>;
   share(options: { data: string; name: string }): Promise<void>;
+  shareText(options: { text: string }): Promise<void>;
 }
 const Photos = registerPlugin<PhotosPlugin>('Photos');
 const fileName = (): string => `Marley-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.jpg`;
@@ -112,4 +113,15 @@ export async function sharePhoto(card: HTMLCanvasElement): Promise<void> {
   if (native) return Photos.share({ data: card.toDataURL('image/jpeg', 0.93).split(',')[1], name: fileName() });
   const blob = await new Promise<Blob | null>((done) => card.toBlob(done, 'image/jpeg', 0.93));
   if (blob) await navigator.share({ files: [new File([blob], fileName(), { type: 'image/jpeg' })] });
+}
+
+/** Hands a message to another app, or copies it where that is not possible. Returns what happened, in a word to show. */
+export async function shareText(text: string): Promise<string> {
+  if (native) await Photos.shareText({ text });
+  else if (typeof navigator.share === 'function') await navigator.share({ text });
+  else {
+    await navigator.clipboard.writeText(text);
+    return 'Copied!';
+  }
+  return '';
 }

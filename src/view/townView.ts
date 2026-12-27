@@ -40,7 +40,8 @@ const ORB = 0.3;
 const PICK_MS = 2200;
 const UP = new Vector3(0, 1, 0);
 /** The way to the camera, in the village. Lanterns are drawn this far toward it, so they look the same but no roof covers them. */
-const TOWARD = new Vector3(0.5, Math.SQRT1_2, 0.5).multiplyScalar(1.3);
+const TOWARD_FRONT = new Vector3(0.5, Math.SQRT1_2, 0.5).multiplyScalar(1.3);
+const TILT = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 4);
 const WIRE = new Color('#f3e6cf');
 const WIRE_READY = new Color('#ffe2a0').multiplyScalar(1.15);
 const WIRE_LIT = new Color('#ffcf4a').multiplyScalar(1.5);
@@ -103,8 +104,12 @@ export class TownView {
   private position = new Vector3();
   private size = new Vector3();
   private turn = new Quaternion();
-  private faceCamera = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI / 4);
-  private markTurn = this.faceCamera.clone().multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 4));
+  /** The way to the camera, in the village. It changes as the village turns. */
+  private toward = TOWARD_FRONT.clone();
+  /** The same way along the ground, one step across and one step deep when seen from the front. */
+  private front = new Vector3(1, 0, 1);
+  private faceCamera = new Quaternion();
+  private markTurn = new Quaternion();
   private flat = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -Math.PI / 2);
   private color = new Color();
   private gray = new Color('#4d4b5c');
@@ -114,7 +119,18 @@ export class TownView {
     this.root.rotation.y = -Math.PI / 4;
     this.root.position.y = TRAY_TOP;
     this.root.add(this.built);
+    this.setTurn(0, 1);
     scene.add(this.root);
+  }
+
+  /** Turns the village on its stand by `angle`. Lanterns, wires and signs keep facing the camera. */
+  setTurn(angle: number, size: number): void {
+    this.root.rotation.y = angle - Math.PI / 4;
+    this.root.scale.setScalar(this.scale * size);
+    this.toward.copy(TOWARD_FRONT).applyAxisAngle(UP, -angle);
+    this.front.set(1, 0, 1).applyAxisAngle(UP, -angle);
+    this.faceCamera.setFromAxisAngle(UP, Math.PI / 4 - angle);
+    this.markTurn.copy(this.faceCamera).multiply(TILT);
   }
 
   /** Builds the village for a level and puts every lantern out. */
@@ -141,7 +157,7 @@ export class TownView {
   spotPosition(id: number, target: Vector3): Vector3 {
     const s = this.level.town.spots[id];
     this.root.updateWorldMatrix(true, false);
-    return target.set(s.x, s.y, s.z).add(TOWARD).applyMatrix4(this.root.matrixWorld);
+    return target.set(s.x, s.y, s.z).add(this.toward).applyMatrix4(this.root.matrixWorld);
   }
 
   setLit(spot: number): void {
@@ -232,7 +248,7 @@ export class TownView {
 
   private place(i: number): void {
     const spot = this.level.town.spots[i];
-    const s = { x: spot.x + TOWARD.x, y: spot.y + TOWARD.y, z: spot.z + TOWARD.z, color: spot.color };
+    const s = { x: spot.x + this.toward.x, y: spot.y + this.toward.y, z: spot.z + this.toward.z, color: spot.color };
     const base = this.colors[s.color];
     const lit = this.lit[i];
     const flash = this.flash[i];
@@ -250,7 +266,7 @@ export class TownView {
     this.orbs.setColorAt(i, this.color);
 
     const shine = (lit * 1.55 + ready * (0.18 + 0.25 * breath) + this.hint[i] * 1.2 + flash * 2.2) * (1 + 0.05 * Math.sin(this.time / 330 + i * 1.7));
-    this.matrix.compose(this.position.set(s.x + 0.12, y + 0.05, s.z + 0.12), this.faceCamera, this.size.setScalar(0.9 + shine * 0.95));
+    this.matrix.compose(this.position.set(s.x + 0.12 * this.front.x, y + 0.05, s.z + 0.12 * this.front.z), this.faceCamera, this.size.setScalar(0.9 + shine * 0.95));
     this.glows.setMatrixAt(i, this.matrix);
     this.color.copy(base).multiplyScalar(lit * Math.max(0.36, 0.55 * this.shareOfLight) + ready * (0.07 + 0.09 * breath) + this.hint[i] * 0.7 + flash * 0.8);
     this.glows.setColorAt(i, this.color);
@@ -262,7 +278,7 @@ export class TownView {
 
     const mark = this.marks[s.color];
     const size = (this.strong ? 0.5 : 0.36) * grow * (1 - lit * 0.4);
-    this.matrix.compose(this.position.set(s.x + 0.165 * grow, y + 0.23 * grow, s.z + 0.165 * grow), this.markTurn, this.size.setScalar(size));
+    this.matrix.compose(this.position.set(s.x + 0.165 * grow * this.front.x, y + 0.23 * grow, s.z + 0.165 * grow * this.front.z), this.markTurn, this.size.setScalar(size));
     mark.mesh.setMatrixAt(mark.spots.indexOf(i), this.matrix);
   }
 
@@ -281,7 +297,7 @@ export class TownView {
     this.along.divideScalar(long);
     this.wireTurn.setFromUnitVectors(UP, this.along);
     const thick = (1 + lit * 0.35 + chosen * 1.3) * (0.5 / this.scale);
-    this.position.set((p.x + q.x) / 2, (p.y + q.y) / 2, (p.z + q.z) / 2).add(TOWARD);
+    this.position.set((p.x + q.x) / 2, (p.y + q.y) / 2, (p.z + q.z) / 2).add(this.toward);
     this.matrix.compose(this.position, this.wireTurn, this.wireSize.set(thick, free, thick));
     this.wires.setMatrixAt(i, this.matrix);
     this.matrix.compose(this.position, this.wireTurn, this.wireSize.set(thick * 2.1, free, thick * 2.1));
@@ -295,7 +311,7 @@ export class TownView {
     this.wires.setColorAt(i, this.color);
     const run = (this.time / 1050 + i * 0.37) % 1;
     const goal = to < 0 ? p : spots[to];
-    this.position.set(from.x + (goal.x - from.x) * run, from.y + (goal.y - from.y) * run, from.z + (goal.z - from.z) * run).addScaledVector(TOWARD, 1.06);
+    this.position.set(from.x + (goal.x - from.x) * run, from.y + (goal.y - from.y) * run, from.z + (goal.z - from.z) * run).addScaledVector(this.toward, 1.06);
     this.matrix.compose(this.position, this.faceCamera, this.wireSize.setScalar(Math.max(0.0001, way * Math.sin(run * Math.PI) * 0.95 * this.orbScale)));
     this.sparks.setMatrixAt(i, this.matrix);
   }
@@ -303,6 +319,9 @@ export class TownView {
   /** The middle lantern beats like a heart. Its flag stays until the first lights are on. */
   private placeHeart(): void {
     const { group, orb: ball, glow, rings, flag } = this.heart;
+    const { start } = this.level.village;
+    group.position.set(start.x, start.y, start.z).add(this.toward);
+    for (const flat of [glow, flag, ...rings]) flat.quaternion.copy(this.markTurn);
     const beat = Math.max(0, Math.sin(this.time / 420)) ** 6;
     const dark = this.darkFor > 0 ? 0.35 : 1;
     ball.scale.setScalar((1.42 + 0.10 * beat) * this.orbScale);
@@ -321,12 +340,9 @@ export class TownView {
   }
 
   private buildHeart(): void {
-    const { start } = this.level.village;
     const group = new Group();
-    group.position.set(start.x + TOWARD.x, start.y + TOWARD.y, start.z + TOWARD.z);
     const flat = (map: MeshBasicMaterial['map'], color: string, order: number, add = true): Mesh<PlaneGeometry, MeshBasicMaterial> => {
       const mesh = new Mesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({ map, color, transparent: true, depthWrite: false, ...(add ? { blending: AdditiveBlending } : {}) }));
-      mesh.quaternion.copy(this.markTurn);
       mesh.renderOrder = order;
       group.add(mesh);
       return mesh;

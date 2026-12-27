@@ -9,6 +9,8 @@ import type { Season, Village } from './village.ts';
 export interface Level {
   /** Starts at 1 and never ends. */
   number: number;
+  /** Set when this is the village of one evening instead of a level on the journey. */
+  night?: number;
   village: Village;
   town: Town;
   columns: Jar[][];
@@ -244,15 +246,20 @@ function prepared(number: number): Level {
 function again(number: number): Level {
   const span = VARIANTS.length - AGAIN_FROM;
   const past = number - VARIANTS.length - 1;
-  const { village, town, columns } = level(AGAIN_FROM + 1 + (past % span));
   const round = Math.floor(past / span) + 1;
-  const { colors } = shape(number);
-  const change = (c: Color): Color => ((c + round) % colors) as Color;
+  return { ...recolor(AGAIN_FROM + 1 + (past % span), round, round, number), number };
+}
+
+/** A prepared level in other colors, with its piles moved around, in the season of level `seasonOf`. It is exactly as fair. */
+export function recolor(from: number, shift: number, turn: number, seasonOf: number): Level {
+  const { village, town, columns } = level(from);
+  const { colors } = shape(from);
+  const change = (c: Color): Color => ((c + shift) % colors) as Color;
   return {
-    number,
-    village: { ...village, season: season(number) },
+    number: from,
+    village: { ...village, season: season(seasonOf) },
     town: { ...town, spots: town.spots.map((s) => ({ ...s, color: change(s.color) })) },
-    columns: [0, 1, 2].map((i) => columns[(i + round) % 3].map((j) => ({ ...j, color: change(j.color) }))),
+    columns: [0, 1, 2].map((i) => columns[(i + turn) % 3].map((j) => ({ ...j, color: change(j.color) }))),
   };
 }
 

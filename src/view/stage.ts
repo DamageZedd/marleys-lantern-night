@@ -39,7 +39,10 @@ export const FRAME: [number, number, number][] = [
   [-5.75, 0, 0], [5.75, 0, 0], [-4.7, 0, 10.4], [4.7, 0, 10.4], [-4.6, 7.4, -7], [4.6, 7.4, -7],
 ];
 const TAP_SLOP_PX = 14;
-const MAX_YAW = 0.42;
+/** How far the village turns when a finger crosses the whole screen, in radians. */
+const TURN_PER_SCREEN = 3.6;
+/** Two fingers turn the village only once they clearly twist. */
+const TWIST_SLOP = 0.2;
 const MAX_PITCH = 0.16;
 const SLOW_FRAME_MS = 24;
 /** A finger that rests this long is only looking, so lifting it is not a tap. */
@@ -111,15 +114,17 @@ export class Stage {
   private fit: Fit = { distance: 40, shift: 0 };
   private targets: Object3D[] = [];
   private pointers = new Map<number, { x: number; y: number; lastX: number; lastY: number; hit: Hit; dragged: boolean; at: number }>();
-  private turn = { yaw: 0, pitch: 0 };
+  private pitch = 0;
   private time = 0;
   private slowFor = 0;
   private averageFrame = 16;
   private shakeFor = 0;
   private zoom: Zoom = WHOLE;
-  private pinch: { far: number; x: number; y: number } | null = null;
+  private pinch: { far: number; x: number; y: number; angle: number; twist: number } | null = null;
   private focus: Focus | null = null;
   private near = { share: 0, at: new Vector3(), distance: 30, yaw: 0, lower: 0, spin: 0 };
+  /** Called while a finger turns the village, with the angle in radians, and with null when it lets go. */
+  onTurn: (by: number | null) => void = () => {};
   /** Called when the player zooms in or out. */
   onZoom: (scale: number) => void = () => {};
   private frames = 0;
@@ -302,22 +307,28 @@ export class Stage {
       }
       if (pointers.size > 1) {
         const [a, b] = [...pointers.values()];
+        const angle = Math.atan2(b.lastY - a.lastY, b.lastX - a.lastX);
         const now = { far: Math.hypot(a.lastX - b.lastX, a.lastY - b.lastY), x: (a.lastX + b.lastX) / 2 / window.innerWidth, y: (a.lastY + b.lastY) / 2 / window.innerHeight };
         if (this.pinch) this.setZoom(panBy(zoomAt(this.zoom, now.far / Math.max(1, this.pinch.far), now.x, now.y), now.x - this.pinch.x, now.y - this.pinch.y));
-        this.pinch = now;
+        // Fingers moving clockwise turn the village clockwise.
+        const by = this.pinch ? Math.atan2(Math.sin(this.pinch.angle - angle), Math.cos(this.pinch.angle - angle)) : 0;
+        const twist = (this.pinch?.twist ?? 0) + by;
+        if (Math.abs(twist) > TWIST_SLOP) this.onTurn(by);
+        this.pinch = { ...now, angle, twist: Math.abs(this.pinch?.twist ?? 0) > TWIST_SLOP ? this.pinch!.twist : twist };
         return;
       }
       if (this.zoom.scale > 1.02) {
         this.setZoom(panBy(this.zoom, moved.x, moved.y));
         return;
       }
-      this.turn.yaw = Math.max(-MAX_YAW, Math.min(MAX_YAW, -dx * 0.004));
-      this.turn.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, dy * 0.002));
+      this.onTurn(moved.x * TURN_PER_SCREEN);
+      this.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, dy * 0.002));
     });
     const end = (e: PointerEvent, tapped: boolean): void => {
       const p = pointers.get(e.pointerId);
       pointers.delete(e.pointerId);
       this.pinch = null;
+      if (pointers.size === 0) this.onTurn(null);
       if (!p || p.dragged) return;
       this.onHold(null);
       if (tapped && e.timeStamp - p.at < PEEK_MS) this.onTap(p.hit, p.x, p.y);
@@ -342,9 +353,7 @@ export class Stage {
   private moveCamera(dt: number): void {
     this.time += dt;
     if (![...this.pointers.values()].some((p) => p.dragged && this.zoom.scale <= 1.02)) {
-      const ease = Math.exp(-dt / 220);
-      this.turn.yaw *= ease;
-      this.turn.pitch *= ease;
+      this.pitch *= Math.exp(-dt / 220);
     }
     this.shakeFor = Math.max(0, this.shakeFor - dt);
     const calm = this.reducedMotion ? 0 : 1;
@@ -353,8 +362,8 @@ export class Stage {
       this.camera,
       this.fit,
       window.innerWidth / window.innerHeight,
-      this.turn.yaw + calm * Math.sin(this.time / 3800) * 0.045 + jolt,
-      this.turn.pitch + calm * Math.sin(this.time / 5300) * 0.012,
+      calm * Math.sin(this.time / 3800) * 0.045 + jolt,
+      this.pitch + calm * Math.sin(this.time / 5300) * 0.012,
       this.zoom,
     );
     this.moveCloser(dt);

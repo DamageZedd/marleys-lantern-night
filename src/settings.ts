@@ -1,5 +1,7 @@
 import { NOTHING, readCloset } from './game/wardrobe.ts';
 import type { Closet } from './game/wardrobe.ts';
+import { NO_NIGHT, readTonight } from './game/tonight.ts';
+import type { Tonight } from './game/tonight.ts';
 
 export type Paws = 0 | 1 | 2 | 3;
 
@@ -15,13 +17,15 @@ export interface Settings {
   paws: Record<number, Paws>;
   /** Coins, and everything Marley owns and wears. */
   closet: Closet;
+  /** The village of the evening. */
+  tonight: Tonight;
   /** Lessons that were already shown. */
   seen: string[];
 }
 
 export const KEY = 'marleys-lantern-night-2';
 
-export const DEFAULTS: Settings = { muted: false, music: 0.5, reducedMotion: false, strongSymbols: false, level: 1, paws: {}, closet: { coins: 0, owned: [], worn: NOTHING, looks: [] }, seen: [] };
+export const DEFAULTS: Settings = { muted: false, music: 0.5, reducedMotion: false, strongSymbols: false, level: 1, paws: {}, closet: { coins: 0, owned: [], worn: NOTHING, looks: [] }, tonight: NO_NIGHT, seen: [] };
 
 export function loadSettings(store: Pick<Storage, 'getItem'> | null): Settings {
   try {
@@ -50,6 +54,7 @@ export function readSettings(parsed: unknown): Settings {
     level,
     paws,
     closet: readCloset(saved.closet, level),
+    tonight: readTonight(saved.tonight),
     seen: Array.isArray(saved.seen) ? saved.seen.filter((s): s is string => typeof s === 'string') : [],
   };
 }

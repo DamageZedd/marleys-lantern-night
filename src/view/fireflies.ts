@@ -30,6 +30,8 @@ const MAX_BUGS = 60;
 const MAX_GLOWS = 1500;
 const TRAIL = 9;
 const SHOWN = 6;
+/** Gold, like the lantern in the middle. */
+const VISITOR_COLOR = 1;
 
 interface Spark {
   position: Vector3;
@@ -49,6 +51,8 @@ export class Fireflies {
   /** Where firefly `i` sits on Marley's tail. */
   tail: (i: number, target: Vector3) => Vector3 = (_i, t) => t;
   reducedMotion = false;
+  /** A firefly that came to play with Marley. */
+  visitor: Vector3 | null = null;
   private camera: Camera;
   private bugs: InstancedMesh[];
   private glows: InstancedMesh;
@@ -63,7 +67,7 @@ export class Fireflies {
   private fireworks = 0;
   private nextFirework = 0;
   private time = 0;
-  private counts = [0, 0, 0, 0, 0];
+  private counts = HEX.map(() => 0);
   private glowCount = 0;
   private matrix = new Matrix4();
   private scale = new Vector3();
@@ -197,6 +201,10 @@ export class Fireflies {
     const alarm = full >= BRANCHES - 1 ? (full - BRANCHES + 2) * 0.16 * (0.6 + 0.4 * Math.sin(this.time / 170)) : 0;
     for (const look of this.warning) look.emissiveIntensity = alarm;
 
+    if (this.visitor) {
+      this.bug(VISITOR_COLOR, this.visitor, 0.6, this.time / 400);
+      this.light(this.visitor, 1.7, VISITOR_COLOR, 0.85 + 0.15 * Math.sin(this.time / 90));
+    }
     for (const group of this.waiting) {
       for (let i = 0; i < Math.min(SHOWN, group.count); i++) {
         this.perch(group.slot, i, Math.min(SHOWN, group.count), this.p);

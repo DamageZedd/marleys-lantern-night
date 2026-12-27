@@ -9,6 +9,7 @@ import {
   MeshPhysicalMaterial,
   MeshStandardMaterial,
   PlaneGeometry,
+  Quaternion,
   RingGeometry,
   Scene,
   Sprite,
@@ -29,6 +30,8 @@ const HEIGHT = 2.35;
 const TIP_MS = 350;
 const GONE_MS = 760;
 const ARRIVE_MS = 330;
+/** A thrown cork is back on its jar after this long. Marley needs longer to knock a jar over. */
+const CORK_MS = 420;
 /** Where the jars that come next stand: the first one near the front, the one after it farther back and smaller. */
 const QUEUE = [
   { dx: 1.52, dz: 0.95, scale: 0.5, label: 1.2 },
@@ -69,11 +72,23 @@ export class JarsView {
   private corkShape = new CylinderGeometry(0.58, 0.5, 0.46, 24);
   private corkLook: MeshStandardMaterial;
   private glow = glowTexture();
+  /** The cork Marley ran off with. It is inside a group, so hiding the table never shows it by mistake. */
+  private loose: Mesh;
+  private stolen: JarModel | null = null;
+  /** The cork flying back to its jar. */
+  private flight: { from: Vector3; age: number } | null = null;
+  private lidAt = new Vector3();
+  /** The cork sits on its jar again. */
+  onCorkBack: () => void = () => {};
 
   constructor(scene: Scene, models: Models) {
     this.scene = scene;
     this.models = models;
     this.corkLook = new MeshStandardMaterial({ map: toTexture(cork()), roughness: 0.95 });
+    this.loose = new Mesh(this.corkShape, this.corkLook);
+    this.loose.castShadow = true;
+    this.loose.visible = false;
+    scene.add(new Group().add(this.loose));
     this.hitBoxes = JAR_X.map((x) => {
       const box = new Mesh(new CylinderGeometry(1.55, 1.55, 3.4, 10), new MeshBasicMaterial());
       box.position.set(x, 1.3, JAR_Z);
@@ -91,6 +106,55 @@ export class JarsView {
   /** The top of a jar, for the pointing hand. */
   top(column: number, target: Vector3): Vector3 {
     return target.set(JAR_X[column], 1.5, JAR_Z);
+  }
+
+  hasJar(column: number): boolean {
+    return this.front[column] !== null && this.arriving[column] === 1;
+  }
+
+  /** Marley pulls the cork off the front jar of a column. */
+  takeCork(column: number): void {
+    const model = this.front[column];
+    if (!model || this.stolen) return;
+    this.stolen = model;
+    model.root.children[0].visible = false;
+    model.root.children[0].getWorldPosition(this.loose.position);
+    this.loose.scale.setScalar(this.size * 0.85);
+    this.loose.visible = true;
+  }
+
+  /** The stolen cork goes where Marley's teeth are. */
+  carryCork(at: Vector3, turn: Quaternion): void {
+    if (!this.stolen || this.flight) return;
+    this.loose.position.copy(at);
+    this.loose.quaternion.copy(turn);
+    this.loose.scale.setScalar(this.size * 0.55);
+  }
+
+  throwCorkBack(): void {
+    if (this.stolen && !this.flight) this.flight = { from: this.loose.position.clone(), age: 0 };
+  }
+
+  private forgetCork(): void {
+    this.stolen = this.flight = null;
+    this.loose.visible = false;
+  }
+
+  private flyCork(dtMs: number): void {
+    const { flight, stolen, loose } = this;
+    if (!flight || !stolen) return;
+    flight.age += dtMs;
+    const t = Math.min(1, flight.age / CORK_MS);
+    const lid = stolen.root.children[0];
+    lid.getWorldPosition(this.lidAt);
+    loose.position.lerpVectors(flight.from, this.lidAt, t);
+    loose.position.y += Math.sin(t * Math.PI) * 2.2;
+    loose.rotation.set(t * Math.PI * 4, 0, 0);
+    loose.scale.setScalar(this.size * (0.55 + 0.45 * t));
+    if (t < 1) return;
+    lid.visible = true;
+    this.forgetCork();
+    this.onCorkBack();
   }
 
   /** How strongly useful jars stand out, from 0 to 1. */
@@ -112,6 +176,7 @@ export class JarsView {
   }
 
   setColumns(columns: Jar[][]): void {
+    this.forgetCork();
     for (const { model } of this.tipping) this.discard(model);
     this.tipping = [];
     this.coming = [];
@@ -134,6 +199,7 @@ export class JarsView {
   private fall(column: number): void {
     const model = this.front[column];
     if (!model) return;
+    if (model === this.stolen) this.forgetCork();
     this.tipping.push({ model, age: 0 });
     this.columns[column].shift();
     this.front[column] = this.queue[0][column];
@@ -177,6 +243,7 @@ export class JarsView {
         this.buzz(jar, i + 3 * (k + 1));
       });
     }
+    this.flyCork(dtMs);
     for (const tip of this.tipping) {
       tip.age += dtMs;
       const fall = Math.min(1, Math.max(0, tip.age - 120) / (TIP_MS - 120)) ** 2;

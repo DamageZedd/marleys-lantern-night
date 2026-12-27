@@ -55,6 +55,7 @@ h1, h2, p { margin: 0; }
 }
 #title { text-align: center; text-shadow: 0 2px 6px #000; line-height: 1.05; }
 #level-name { display: block; font-size: calc(var(--u) * 9); font-weight: 700; color: #ffd45e; }
+.tonight #level-name { font-size: calc(var(--u) * 6.4); line-height: 1.3; white-space: nowrap; }
 #season { font-size: calc(var(--u) * 3.8); font-weight: 500; }
 #paws { justify-self: end; display: flex; gap: 2px; }
 #paws img { width: calc(var(--u) * 7.4); max-width: 38px; transition: filter 0.4s, transform 0.4s; }
@@ -107,7 +108,7 @@ img.lost { filter: grayscale(1) brightness(0.45); transform: scale(0.84); }
 #hand svg { display: block; width: calc(var(--u) * 15); height: auto; animation: press 0.95s ease-in-out infinite; transform-origin: 40% 10%; }
 @keyframes press { 0%, 100% { transform: translateY(26%) rotate(-8deg); } 50% { transform: translateY(0) rotate(-8deg) scale(0.9); } }
 
-#whole { position: fixed; left: 50%; bottom: calc(var(--safe-bottom) + 14px); transform: translateX(-50%); min-height: 48px; }
+#whole { position: fixed; right: calc(var(--u) * 3.5); top: calc(var(--safe-top) + var(--u) * 27); min-height: 48px; padding: 0 calc(var(--u) * 4); font-size: calc(var(--u) * 4.4); }
 #shade { position: fixed; inset: 0; background: linear-gradient(rgb(12 6 18 / 45%), transparent 45%, rgb(12 6 18 / 55%)); }
 #shade.deep { background: rgb(12 6 18 / 62%); }
 .result { position: fixed; inset: calc(var(--safe-top) + 2%) 0 calc(var(--safe-bottom) + 2.5%); display: flex; flex-direction: column; align-items: center; gap: calc(var(--u) * 2); animation: drop 0.55s cubic-bezier(0.2, 1.5, 0.4, 1); }
@@ -208,6 +209,8 @@ img.lost { filter: grayscale(1) brightness(0.45); transform: scale(0.84); }
 #home { display: flex; flex-direction: column; align-items: center; gap: calc(var(--u) * 3.4); }
 #home button { width: calc(var(--u) * 70); }
 #home small { display: block; margin-left: calc(var(--u) * 3); font-size: calc(var(--u) * 4.4); font-weight: 600; opacity: 0.92; }
+#home .pair { width: calc(var(--u) * 70); }
+#home .pair button { flex: 1; width: auto; padding-inline: 6px; }
 #home .wood { min-height: 50px; font-size: calc(var(--u) * 5.4); }
 .purple {
   display: inline-flex;
@@ -225,6 +228,31 @@ img.lost { filter: grayscale(1) brightness(0.45); transform: scale(0.84); }
   font-weight: 700;
   text-shadow: 0 2px 2px rgb(0 0 0 / 40%);
 }
+/* Tonight's Village: a moonlit sky */
+.night {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 54px;
+  padding: calc(var(--u) * 1.8) calc(var(--u) * 6);
+  border: calc(var(--u) * 0.8) solid #f0c060;
+  border-radius: calc(var(--u) * 5.5);
+  background:
+    radial-gradient(circle at 91% 34%, #fff3c4 0 calc(var(--u) * 2), transparent calc(var(--u) * 2.3)),
+    radial-gradient(circle at 8% 30%, #fff 0 1px, transparent 2px), radial-gradient(circle at 14% 70%, #fff 0 1px, transparent 2px), radial-gradient(circle at 80% 76%, #fff 0 1px, transparent 2px),
+    linear-gradient(#4a63b8, #2c3f86 55%, #1f2c63);
+  box-shadow: 0 calc(var(--u) * 1.1) 0 #131b40, 0 8px 18px rgb(0 0 0 / 40%), inset 0 calc(var(--u) * 0.6) 0 rgb(255 255 255 / 22%);
+  color: #fff;
+  font-size: calc(var(--u) * 5.4);
+  font-weight: 700;
+  line-height: 1.15;
+  text-shadow: 0 2px 2px rgb(0 0 0 / 45%);
+}
+#win-share { padding-inline: calc(var(--u) * 11); }
+.night:active { translate: 0 3px; }
+#home .night small { margin: 0; font-size: calc(var(--u) * 3.8); }
+#home .night small img { width: calc(var(--u) * 4.4); vertical-align: -0.2em; margin-inline: 1px; }
 .purple:active { translate: 0 3px; }
 .purple:disabled { filter: saturate(0.35) brightness(0.82); }
 .purple.ready { animation: beckon 1.5s ease-in-out infinite; }

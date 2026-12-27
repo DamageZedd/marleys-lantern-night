@@ -61,3 +61,43 @@ test('Marley walks home after a while with nothing to do', () => {
   expect(walked).toBe(true);
   expect(route.resting).toBe(true);
 });
+
+const VILLAGE = { x: 0, z: 0, y: 1.5 };
+
+test('Marley can hop onto the village, stay a while, and go home', () => {
+  const route = make();
+  const arrive = route.visit(VILLAGE, 0, 3000);
+  expect(route.at(arrive + 1500)).toMatchObject({ kind: 'rest', position: { x: 0, z: 0 }, height: 1.5 });
+  let last = route.at(arrive + 1500);
+  for (let now = arrive + 1500; now < arrive + 9000; now += 10) {
+    const m = route.at(now);
+    expect(Math.abs(m.height - last.height)).toBeLessThan(0.45);
+    last = m;
+  }
+  expect(route.resting).toBe(true);
+  expect(last.height).toBe(0);
+});
+
+test('a tap brings Marley from anywhere to the jar without a jump', () => {
+  for (let tap = 0; tap < 4000; tap += 130) {
+    const route = make();
+    route.visit(VILLAGE, 0, 2500);
+    let last = route.at(0);
+    let touch = Infinity;
+    for (let now = 0; now < 7000; now += 10) {
+      if (now === tap) {
+        touch = now + route.knock(1, now);
+        expect(touch - now).toBeLessThanOrEqual(1400);
+      }
+      const m = route.at(now);
+      expect(Math.hypot(m.position.x - last.position.x, m.position.z - last.position.z), `tap ${tap} at ${now}`).toBeLessThan(0.45);
+      expect(Math.abs(m.height - last.height), `tap ${tap} height at ${now}`).toBeLessThan(0.5);
+      last = m;
+    }
+    const back = make();
+    back.visit(VILLAGE, 0, 2500);
+    for (let now = 0; now < tap; now += 10) back.at(now);
+    const at = tap + back.knock(1, tap);
+    expect(back.at(at)).toMatchObject({ kind: 'swat', position: JARS[1] });
+  }
+});

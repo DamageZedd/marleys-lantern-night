@@ -1,3 +1,5 @@
+import { dateOf, NIGHT_FROM_LEVEL } from './game/tonight.ts';
+import type { Tonight } from './game/tonight.ts';
 import { BOX_PRICE } from './game/wardrobe.ts';
 import type { Paws, Settings } from './settings.ts';
 
@@ -44,6 +46,11 @@ interface Actions {
   home(): void;
   newGame(): void;
   play(level: number): void;
+  /** Plays the same village once more. */
+  replay(): void;
+  playTonight(): void;
+  /** Shares tonight's result. Returns a word to show on the button. */
+  shareTonight(): Promise<string>;
   change(settings: Partial<Settings>): void;
 }
 
@@ -55,7 +62,7 @@ export class Ui {
 
   constructor(actions: Actions) {
     this.actions = actions;
-    find('gear').onclick = () => this.openMenu(true);
+    find('gear').onclick = find('settings').onclick = () => this.openMenu(true);
     find('close').onclick = () => this.openMenu(false);
     find('to-wardrobe').onclick = () => {
       this.openMenu(false);
@@ -95,6 +102,8 @@ export class Ui {
       this.askNewGame(false);
       actions.newGame();
     };
+    find('tonight').onclick = () => actions.playTonight();
+    find('win-share').onclick = () => void this.shareResult();
     find('win-box').onclick = () => actions.wardrobe(find('win-box').dataset.buy === 'true');
     find<HTMLInputElement>('sound').onchange = (e) => actions.change({ muted: !(e.target as HTMLInputElement).checked });
     find<HTMLInputElement>('music').oninput = (e) => actions.change({ music: Number((e.target as HTMLInputElement).value) / 100 });
@@ -109,6 +118,7 @@ export class Ui {
   /** Asks twice before everything is deleted. Step 0 closes the question. */
   openWipe(step: 0 | 1 | 2): void {
     find('wipe').hidden = step !== 1;
+    if (!find('splash').hidden) find('home').hidden = step > 0;
     find('wipe-sure').hidden = step !== 2;
     find('shade').classList.toggle('deep', step > 0);
     find('shade').hidden = step === 0;
@@ -137,12 +147,30 @@ export class Ui {
     find('shade').hidden = !open;
     if (!open) return;
     // Someone who just installed the game has nothing to save yet.
-    find('my-code').hidden = atHome;
+    find('my-code').hidden = atHome && find('new-game').hidden;
     find<HTMLTextAreaElement>('code').value = this.actions.code();
     find<HTMLTextAreaElement>('paste').value = '';
     find('code-says').textContent = '';
     find('copy').textContent = 'Copy my code';
     find<HTMLButtonElement>('use-code').disabled = true;
+  }
+
+  private async shareResult(): Promise<void> {
+    try {
+      const says = await this.actions.shareTonight();
+      if (says) find('win-share').textContent = says;
+    } catch (error) {
+      // Closing the share sheet is not a mistake.
+      if (!(error instanceof DOMException && error.name === 'AbortError')) find('win-share').textContent = 'That did not work';
+    }
+  }
+
+  /** Shows on the main menu how tonight's village is going. */
+  tonight(level: number, night: number, t: Tonight): void {
+    const button = find('tonight');
+    button.hidden = level < NIGHT_FROM_LEVEL;
+    const won = t.night === night && t.paws > 0;
+    button.innerHTML = `Tonight's Village<small>${won ? pawRow(t.paws) : t.night === night && t.tries > 0 ? 'Still dark. Try again!' : `New for ${dateOf(night)}`}</small>`;
   }
 
   private async copyCode(): Promise<void> {
@@ -236,7 +264,8 @@ export class Ui {
     document.body.classList.toggle('dressing', away);
   }
 
-  settings(settings: Settings, level: number, season: string): void {
+  /** `level` is null in tonight's village, which is not a level of the journey. */
+  settings(settings: Settings, level: number | null, season: string): void {
     document.body.classList.toggle('calm', settings.reducedMotion);
     find<HTMLInputElement>('sound').checked = !settings.muted;
     const slider = find<HTMLInputElement>('music');
@@ -245,7 +274,8 @@ export class Ui {
     find<HTMLInputElement>('calm').checked = settings.reducedMotion;
     find<HTMLInputElement>('symbols').checked = settings.strongSymbols;
     for (const purse of document.querySelectorAll('[data-coins]')) purse.textContent = String(settings.closet.coins);
-    find('level-name').textContent = `Level ${level}`;
+    find('level-name').textContent = level === null ? "Tonight's Village" : `Level ${level}`;
+    find('top').classList.toggle('tonight', level === null);
     find('season').textContent = season;
     find('levels').replaceChildren(
       ...menuLevels(settings.level).map((n) => {
@@ -263,8 +293,14 @@ export class Ui {
     );
   }
 
+  /** The menu. On the main menu it only holds the settings: levels and ways out belong to a game. */
   openMenu(open: boolean): void {
     find('menu').hidden = !open;
+    const atHome = !find('splash').hidden;
+    if (atHome) find('home').hidden = open;
+    find('levels').hidden = find('menu-ways').hidden = atHome;
+    find('menu-title').textContent = atHome ? 'Settings' : "Marley's Lantern Night";
+    find('close').textContent = atHome ? 'Done' : 'Back to the game';
     const shade = find('shade');
     shade.classList.toggle('deep', open);
     shade.hidden = !open && find('win').hidden && find('lose').hidden;
@@ -301,10 +337,11 @@ export class Ui {
     if (ms > 0) this.tipTimer = window.setTimeout(() => box.classList.remove('show'), ms);
   }
 
-  /** Offers a way back once the player has zoomed in. */
-  zoomed(on: boolean, back: () => void): void {
+  /** Offers a way back once the player has zoomed in or turned the village. */
+  moved(zoomed: boolean, turned: boolean, back: () => void): void {
     const button = find('whole');
-    button.hidden = !on;
+    button.hidden = !zoomed && !turned;
+    button.textContent = zoomed ? 'Whole map' : 'Turn back';
     button.onclick = back;
   }
 
@@ -315,24 +352,28 @@ export class Ui {
     if (at) hand.style.transform = `translate(${at.x}px, ${at.y}px)`;
   }
 
-  win(paws: Exclude<Paws, 0>, level: number, earned: number, coins: number): void {
+  /** `next` is the level the big button leads to. `tonight` is set after a win in tonight's village. */
+  win(paws: Exclude<Paws, 0>, next: number, earned: number, coins: number, tonight: Tonight | null): void {
     this.boxes(coins);
     find('win-coins').textContent = earned > 0 ? `+${earned}` : '';
     find('win-coins').hidden = earned === 0;
     this.tip('');
     find('win-paws').innerHTML = pawRow(paws);
     find('win-paws').setAttribute('aria-label', `${paws} of 3 paws`);
-    find('win-hint').textContent = HINT[paws];
-    find('next').onclick = () => this.actions.play(level + 1);
-    find('replay').onclick = () => this.actions.play(level);
+    find('win-hint').textContent = tonight ? `Lit on ${tonight.wonOn === 1 ? 'the first try' : `try ${tonight.wonOn}`}! A new village comes tomorrow.` : HINT[paws];
+    find('next').textContent = tonight ? `Back to Level ${next}` : 'Next Level';
+    find('next').onclick = () => this.actions.play(next);
+    find('replay').onclick = () => this.actions.replay();
+    find('win-share').hidden = tonight === null;
+    find('win-share').textContent = 'Share my result';
     find('top').hidden = true;
     find('win').hidden = false;
     find('shade').hidden = false;
   }
 
-  lose(level: number, left: number): void {
+  lose(left: number): void {
     this.tip('');
-    const again = (): void => this.actions.play(level);
+    const again = (): void => this.actions.replay();
     find('lose-hint').textContent = left <= 6 ? `So close! Only ${left} ${left === 1 ? 'lantern' : 'lanterns'} to go.` : 'Look for jars that glow. They have somewhere to go.';
     find('retry').onclick = again;
     find('shade').onclick = afterPause(700, again);

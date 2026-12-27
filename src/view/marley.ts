@@ -1,9 +1,12 @@
 import { Color, Euler, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, Quaternion, SphereGeometry, Vector3 } from 'three';
+import type { SkinnedMesh } from 'three';
 import { TABLE_BACK } from './growth.ts';
 import { JAR_X, JAR_Z } from './jarsView.ts';
 import type { Actor } from './models.ts';
 import { Dresser } from './outfits.ts';
-import { Route } from './route.ts';
+import type { Act } from './mischief.ts';
+import { Route, SWAT_HEADING } from './route.ts';
+import type { Moment } from './route.ts';
 import type { Stage } from './stage.ts';
 import { glowTexture } from './symbols.ts';
 
@@ -22,11 +25,21 @@ export function nextMood(current: Mood, elapsedMs: number, rest: 'idle' | 'worri
   return rest;
 }
 
+const ease = (t: number): number => t * t * (3 - 2 * t);
+
+const BLINK_MS = 300;
+/** How far Marley's eyelids are closed during a blink, from 0 to 1 and back. They close faster than they open. */
+export function blink(t: number): number {
+  if (t <= 0 || t >= 1) return 0;
+  return t < 0.3 ? ease(t / 0.3) : t < 0.5 ? 1 : ease((1 - t) / 0.5);
+}
+/** Marley's eyelids: 0 is wide open, 1 is shut. Read by the shader of his face. */
+const LIDS = { value: 0 };
+
 type Face = 'smile' | 'wow' | 'worry';
 /** Kaitlyn is modeled in meters. This is one meter in the scene. */
 const SCALE = 10.5;
 const ROUGHNESS: Record<string, number> = { K_skin: 0.62, K_hair: 0.5, K_eye: 0.08, K_gloss: 0.25, K_cloth: 0.92 };
-const ease = (t: number): number => t * t * (3 - 2 * t);
 
 export const HOME = { x: 3.75, z: -3.75 };
 const FACE_JARS = -0.36;
@@ -35,6 +48,16 @@ const SPLAY = -0.42;
 const CAT_SCALE = 3.05;
 /** Where Marley stands to swat each jar: behind it and to its left. */
 const BESIDE = JAR_X.map((x) => ({ x: Math.max(-3.05, x - 1.05), z: JAR_Z - 2.15 }));
+/** Marley's favorite bed: the middle of the village, on top of the roofs. */
+const BED = { x: 0.2, z: 0.4, y: 1.15 };
+const NAP_MS = 4600;
+const CHASE_MS = 2700;
+const PLAY_MS = 5600;
+const PROUD_MS = 3200;
+/** Between his teeth, in the shape of Marley's model. */
+const TEETH = new Vector3(0, 1.045, 0.93);
+/** When he bats at the firefly, in milliseconds from the start. */
+const BATS = [1300, 2350, 3300];
 /** Fireflies sit on the last bones of the tail. */
 const PERCHES: [string, number][] = [['tail5', 0.13], ['tail4', 0.05], ['tail3', 0.02], ['tail5', 0.03], ['tail4', 0.12], ['tail3', 0.1]];
 
@@ -66,6 +89,15 @@ export class Cast {
   private gaze = 0;
   private catBlink = 2600;
   private size = 1;
+  /** What Marley is up to by himself. */
+  private act: { kind: Act; column: number; age: number; stage: 'going' | 'doing' | 'back' } | null = null;
+  /** How much longer Kaitlyn cannot believe it. */
+  private amazed = 0;
+  private toTeeth = new Vector3();
+  /** The firefly Marley plays with, or null. */
+  visitor: Vector3 | null = null;
+  /** Marley pulls the cork off a jar, or lets it go again. */
+  onCork: (column: number, taken: boolean) => void = () => {};
 
   constructor(stage: Stage, marley: Actor, kaitlyn: Actor) {
     this.kaitlyn = kaitlyn;
@@ -135,8 +167,128 @@ export class Cast {
     this.request = mood;
   }
 
+  /** True when Marley sits at home with nothing to do. */
+  get calm(): boolean {
+    return this.act === null && this.mood === 'idle' && this.route.resting;
+  }
+
+  get napping(): boolean {
+    return this.act?.kind === 'nap';
+  }
+
+  /** Lets Marley do something silly. `column` is the jar whose cork he may steal. */
+  misbehave(kind: Act, column = 0): void {
+    if (!this.calm) return;
+    this.act = { kind, column, age: 0, stage: 'going' };
+    if (kind === 'cork') this.route.visit(BESIDE[column], this.time, 500);
+    if (kind === 'nap') this.route.visit(BED, this.time, NAP_MS);
+  }
+
+  /** Marley stops what he is doing and goes home. */
+  behave(): void {
+    if (!this.act) return;
+    this.endAct();
+    this.route.goHome(this.time);
+  }
+
+  private endAct(): void {
+    const { act } = this;
+    this.act = null;
+    this.visitor = null;
+    if (act?.kind === 'cork' && act.stage !== 'going') this.onCork(act.column, false);
+  }
+
+  /** Where Marley holds things: the place between his teeth, and which way it points. */
+  teeth(at: Vector3, turn: Quaternion): void {
+    const head = this.marley.bones.get('head')!;
+    const { skeleton } = this.marley.meshes[0] as SkinnedMesh;
+    head.updateWorldMatrix(true, false);
+    at.copy(TEETH).applyMatrix4(skeleton.boneInverses[skeleton.bones.indexOf(head)]).applyMatrix4(head.matrixWorld);
+    head.getWorldQuaternion(turn);
+  }
+
+  /** Plays his own little scene. Returns the way to face. */
+  private perform(act: NonNullable<Cast['act']>, dt: number, moment: Moment, goal: Map<string, number>, facing: number): number {
+    act.age += dt;
+    const { age } = act;
+    if (moment.kind !== 'rest') return facing;
+    const home = this.route.resting;
+    if (act.kind === 'chase') {
+      // Round and round after his own tail, faster and faster, until he is dizzy.
+      const t = Math.min(1, age / CHASE_MS);
+      const step = (age / 95) % 4;
+      const whole = Math.floor(step);
+      goal.clear();
+      goal.set(`walk${whole}`, 1 - (step - whole)).set(`walk${(whole + 1) % 4}`, step - whole);
+      if (t === 1) {
+        this.endAct();
+        this.request = 'pet';
+      }
+      return FACE_JARS + ease(t) * Math.PI * 6;
+    }
+    if (act.kind === 'firefly') return this.playWithFirefly(age, goal);
+    if (act.kind === 'nap') {
+      if (home && act.stage === 'doing') this.endAct();
+      if (home) return facing;
+      if (act.stage === 'going') {
+        act.stage = 'doing';
+        this.amazed = 2200;
+      }
+      goal.clear();
+      goal.set('sleep', 1);
+      return FACE_JARS;
+    }
+    // The cork: a quick paw, then home with the loot.
+    if (act.stage === 'going' && !home) {
+      act.stage = 'doing';
+      act.age = 0;
+    }
+    if (act.stage === 'doing' && !home) {
+      if (age < 210) {
+        goal.clear();
+        goal.set('swat', 1);
+        if (age >= 110 && age - dt < 110) {
+          this.onCork(act.column, true);
+          this.amazed = 1500;
+        }
+      }
+      return SWAT_HEADING;
+    }
+    if (act.stage === 'doing') {
+      act.stage = 'back';
+      act.age = 0;
+    } else if (act.stage === 'back' && age > PROUD_MS) this.endAct();
+    return facing;
+  }
+
+  private playWithFirefly(age: number, goal: Map<string, number>): number {
+    const at = (this.visitor ??= new Vector3());
+    const around = age / 520;
+    const { size } = this;
+    // It circles in front of him, sits on his nose for a moment, and flies off.
+    this.teeth(this.toTeeth, this.turned);
+    const nose = this.toTeeth;
+    nose.y += 0.52 * size;
+    const near = ease(Math.min(1, Math.max(0, (age - 3500) / 500)));
+    const gone = Math.max(0, (age - 4900) / (PLAY_MS - 4900));
+    at.set(HOME.x + Math.sin(around) * 1.7 * size - 0.4, (3.6 + Math.sin(around * 1.9) * 0.55) * size, HOME.z + (2.1 + Math.cos(around) * 0.5) * size);
+    at.lerp(nose, near);
+    at.y += gone * gone * 5;
+    at.x -= gone * 1.6;
+    if (BATS.some((from) => age >= from && age < from + 260)) {
+      goal.clear();
+      goal.set('swat', 1);
+    }
+    if (age >= PLAY_MS) {
+      this.endAct();
+      this.request = 'wow';
+    }
+    return FACE_JARS + Math.sin(around) * 0.45 * (1 - near);
+  }
+
   /** Sends Marley to a jar. Returns how long until it is knocked over. */
   knock(column: number): number {
+    this.endAct();
     if (this.mood !== 'worried') this.request = 'idle';
     return this.route.knock(column, this.time);
   }
@@ -173,6 +325,7 @@ export class Cast {
     const { mood, time, weights } = this;
     const moment = this.route.at(time);
     const goal = new Map<string, number>();
+    const floor = moment.kind === 'rest' ? moment.height : 0;
     let { height, heading } = moment;
     if (moment.kind === 'leap') {
       // Crouch, spring, stretch out, and land on the front paws first.
@@ -193,6 +346,7 @@ export class Cast {
       this.route.goHome(time);
     } else if (mood === 'yawn') goal.set('sleep', 1);
     else goal.set('sit', 1);
+    if (this.act) heading = this.perform(this.act, dt, moment, goal, heading);
 
     // Poses melt into each other. Fast moves melt faster.
     const melt = 1 - Math.exp(-dt / (moment.kind === 'rest' ? 130 : moment.kind === 'walk' ? 70 : 32));
@@ -238,14 +392,12 @@ export class Cast {
     const flick = Math.max(0, Math.sin(time / 1900) - 0.985) * 30;
     lean('earL', 0, 0, flick * Math.sin(time / 28));
     this.catBlink -= dt;
-    if (this.catBlink < -190) this.catBlink = 2300 + ((time * 11) % 3100);
-    const shut = mood === 'yawn' && moment.kind === 'rest' ? 1 : mood === 'pet' ? 0.75 : this.catBlink < 0 ? Math.sin((-this.catBlink / 190) * Math.PI) : 0;
-    for (const mesh of this.marley.meshes) {
-      const at = mesh.morphTargetDictionary?.shut;
-      if (at !== undefined && mesh.morphTargetInfluences) mesh.morphTargetInfluences[at] = shut;
-    }
+    if (this.catBlink < -BLINK_MS) this.catBlink = 2300 + ((time * 11) % 3100);
+    const shut = (mood === 'yawn' || goal.has('sleep')) && moment.kind === 'rest' ? 1 : mood === 'pet' ? 1 : this.catBlink < 0 ? blink(-this.catBlink / BLINK_MS) : 0;
+    // Lids fall fast and never jump.
+    LIDS.value = Math.min(1, LIDS.value + (shut * 1.08 - LIDS.value) * (1 - Math.exp(-dt / 16)));
 
-    if (moment.kind === 'rest' && (mood === 'happy' || mood === 'wow')) height = Math.abs(Math.sin(this.elapsed / 210)) * 0.55 * Math.max(0, 1 - this.elapsed / 2600);
+    if (moment.kind === 'rest' && (mood === 'happy' || mood === 'wow')) height = floor + Math.abs(Math.sin(this.elapsed / 210)) * 0.55 * Math.max(0, 1 - this.elapsed / 2600);
     const turnBy = Math.atan2(Math.sin(heading - this.yaw), Math.cos(heading - this.yaw));
     this.yaw += turnBy * (1 - Math.exp(-dt / (moment.kind === 'rest' ? 160 : 55)));
     const near = Math.min(1, Math.max(0, (moment.position.z + 2) / 9));
@@ -259,16 +411,17 @@ export class Cast {
     const shiver = mood === 'worried' && still ? Math.sin(time / 45) * 0.018 : 0;
     this.aside += ((mood === 'worried' && still ? -1.15 : 0) - this.aside) * (1 - Math.exp(-dt / 170));
     root.position.set(x + shiver, height, z);
-    this.contact.position.set(x, 0.02, z);
+    this.contact.position.set(x, floor + 0.02, z);
     this.contact.rotation.y = this.yaw;
-    this.contact.scale.setScalar(size * (1 + height * 0.12));
-    this.contact.material.opacity = 1 / (1 + height * 1.4);
+    this.contact.scale.setScalar(size * (1 + (height - floor) * 0.12));
+    this.contact.material.opacity = 1 / (1 + (height - floor) * 1.4);
   }
 
   private moveKaitlyn(dt: number): void {
     const { mood, time, faces, stance } = this;
     const worried = (this.rest === 'worried' && mood !== 'happy' && mood !== 'wow') || mood === 'yawn';
-    const glad = mood === 'wow' || mood === 'happy';
+    this.amazed = Math.max(0, this.amazed - dt);
+    const glad = mood === 'wow' || mood === 'happy' || this.amazed > 0;
     const near = (now: number, goal: number, ms: number): number => now + (goal - now) * (1 - Math.exp(-dt / ms));
     faces.smile = near(faces.smile, worried || glad ? 0 : 1, 110);
     faces.wow = near(faces.wow, glad ? 1 : 0, 110);
@@ -358,14 +511,26 @@ function glowSoftly(look: MeshStandardMaterial, edge: string, strength: number, 
   const c = new Color(edge).multiplyScalar(strength);
   look.onBeforeCompile = (shader) => {
     // The face picture melts into plain black fur where the head turns away.
-    if (fades) shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', 'diffuseColor.rgb = mix(vec3(0.0150, 0.0143, 0.0136), diffuseColor.rgb, vColor.r);');
+    if (fades) shader.uniforms.lids = LIDS;
+    if (fades) shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `diffuseColor.rgb = mix(vec3(0.0150, 0.0143, 0.0136), diffuseColor.rgb, vColor.r);
+      // Eyelids of fur slide over the eyeball. The upper one does most of the way.
+      vec2 eye = vec2(abs(vFace.x) - 0.135, vFace.y - 1.236);
+      float arch = sqrt(max(0.0, 1.0 - eye.x * eye.x / 0.0052));
+      float meet = -0.030 * arch;
+      float upper = mix(0.080 * arch, meet, lids), lower = mix(-0.080 * arch, meet, lids);
+      float inEye = step(0.5, vFace.z) * (1.0 - smoothstep(0.066, 0.074, length(eye))) * smoothstep(0.0, 0.08, lids);
+      float lid = inEye * max(smoothstep(upper - 0.002, upper + 0.002, eye.y), 1.0 - smoothstep(lower + 0.004 * lids - 0.002, lower + 0.004 * lids + 0.002, eye.y));
+      float seam = min(abs(eye.y - upper), abs(eye.y - lower));
+      vec3 lidFur = vec3(0.020, 0.019, 0.019) + vec3(0.030, 0.029, 0.032) * smoothstep(0.004, 0.022, eye.y - upper) * (1.0 - smoothstep(0.030, 0.075, eye.y - upper));
+      lidFur *= smoothstep(0.0, 0.007, seam);
+      diffuseColor.rgb = mix(diffuseColor.rgb, lidFur, lid);`);
     if (fades) {
       // Wet, glassy eyes: they catch every light in the room, and glow a little by themselves.
       shader.vertexShader = shader.vertexShader.replace('void main() {', 'varying vec3 vFace;\nvoid main() {').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFace = position;');
       shader.fragmentShader = shader.fragmentShader
-        .replace('void main() {', 'varying vec3 vFace;\nvoid main() {')
+        .replace('void main() {', 'varying vec3 vFace;\nuniform float lids;\nvoid main() {')
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-          float wet = step(0.5, vFace.z) * (1.0 - smoothstep(0.058, 0.070, distance(vec2(abs(vFace.x), vFace.y), vec2(0.135, 1.236))));
+          float wet = step(0.5, vFace.z) * (1.0 - smoothstep(0.058, 0.070, distance(vec2(abs(vFace.x), vFace.y), vec2(0.135, 1.236)))) * (1.0 - lid);
           roughnessFactor = mix(roughnessFactor, 0.05, wet);`)
         .replace('#include <opaque_fragment>', 'outgoingLight += diffuseColor.rgb * wet * 0.45;\n#include <opaque_fragment>');
     }

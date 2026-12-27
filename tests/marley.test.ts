@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { nextMood } from '../src/view/marley.ts';
+import { blink, nextMood } from '../src/view/marley.ts';
 import type { Mood } from '../src/view/marley.ts';
 
 test('resting follows the tail when nothing else is happening', () => {
@@ -19,4 +19,13 @@ test('petting and amazement end by themselves', () => {
   expect(nextMood('pet', 1200, 'idle', null)).toBe('idle');
   expect(nextMood('wow', 1499, 'idle', null)).toBe('wow');
   expect(nextMood('wow', 1500, 'idle', null)).toBe('idle');
+});
+
+test('a blink shuts the eyes completely, and quicker than it opens them', () => {
+  const at = Array.from({ length: 101 }, (_, i) => blink(i / 100));
+  expect(at[0]).toBe(0);
+  expect(at[100]).toBe(0);
+  expect(Math.max(...at)).toBe(1);
+  expect(at.indexOf(1)).toBeLessThan(100 - at.lastIndexOf(1));
+  at.slice(1).forEach((v, i) => expect(Math.abs(v - at[i])).toBeLessThan(0.08));
 });

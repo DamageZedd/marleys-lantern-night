@@ -1,13 +1,14 @@
 import './style.css';
 import { App } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
-import { Light, Vector3 } from 'three';
+import { Light, Quaternion, Vector3 } from 'three';
 import type { Object3D } from 'three';
 import { Music } from './audio/music.ts';
 import { Sound } from './audio/sound.ts';
 import { level as build, preview } from './game/levels.ts';
 import type { Level } from './game/levels.ts';
 import { solve } from './game/players.ts';
+import { dateOf, nightOf, resultText, tonight, triedTonight, wonTonight } from './game/tonight.ts';
 import { newGame, paws, tap } from './game/rules.ts';
 import { BRANCHES, TAIL_SLOT } from './game/types.ts';
 import type { GameEvent, GameState, Group } from './game/types.ts';
@@ -22,7 +23,7 @@ import type { Closet } from './game/wardrobe.ts';
 import { fromCode, toCode } from './backup.ts';
 import { PhotoUi } from './photoUi.ts';
 import { WardrobeUi } from './wardrobeUi.ts';
-import { BACKDROPS, makeCard } from './view/photo.ts';
+import { BACKDROPS, makeCard, shareText } from './view/photo.ts';
 import type { Backdrop } from './view/photo.ts';
 import { Gift } from './view/gift.ts';
 import { Fireflies } from './view/fireflies.ts';
@@ -30,6 +31,7 @@ import { Hint } from './view/hint.ts';
 import { JarsView } from './view/jarsView.ts';
 import { Cast, HOME } from './view/marley.ts';
 import type { Mood } from './view/marley.ts';
+import { Mischief } from './view/mischief.ts';
 import { loadModels } from './view/models.ts';
 import { Playback } from './view/playback.ts';
 import { roomSize } from './view/growth.ts';
@@ -37,6 +39,7 @@ import { room } from './view/room.ts';
 import { Stage } from './view/stage.ts';
 import type { Focus } from './view/stage.ts';
 import { TownView } from './view/townView.ts';
+import { Turntable } from './view/turntable.ts';
 
 const DARK_MS = 1200;
 /** What Marley gets from the present. */
@@ -103,6 +106,10 @@ async function start(): Promise<void> {
   let earnedCoins = 0;
   let game = 0;
   const point = new Vector3();
+  const turn = new Quaternion();
+  const mischief = new Mischief();
+  const turntable = new Turntable();
+  let zoomedIn = false;
 
   flies.mouth = (column, target) => jars.mouth(column, target);
   flies.spot = (id, target) => village.spotPosition(id, target);
@@ -113,6 +120,13 @@ async function start(): Promise<void> {
   const playback = new Playback(show);
   ui = new Ui({
     play,
+    replay: () => begin(current),
+    playTonight: () => {
+      playing = true;
+      ui!.leaveHome();
+      begin(tonight(nightOf(new Date())));
+    },
+    shareTonight: () => shareText(resultText(settings.tonight)),
     change(change) {
       settings = { ...settings, ...change };
       saveSettings(store, settings);
@@ -166,7 +180,13 @@ async function start(): Promise<void> {
     stage.reducedMotion = settings.reducedMotion;
     flies.reducedMotion = settings.reducedMotion;
     village.setStrongSymbols(settings.strongSymbols);
-    ui!.settings(settings, current.number, SEASON[current.village.season]);
+    showName();
+  }
+
+  /** The name of the level at the top of the screen, and the menu's list of levels. */
+  function showName(): void {
+    if (current.night === undefined) ui!.settings(settings, current.number, SEASON[current.village.season]);
+    else ui!.settings(settings, null, dateOf(current.night));
   }
 
   /** Shows a lesson the first time it matters. */
@@ -253,16 +273,16 @@ async function start(): Promise<void> {
   function finish(): void {
     const earned = paws(state);
     if (earned === 0) return;
-    ui!.settings(settings, current.number, SEASON[current.village.season]);
+    showName();
     cast.setTailFull(false);
     cast.ask('happy');
     flies.celebrate();
     sound.win();
     music.dip(6500);
     vibrate([30, 60, 30, 60, 80]);
-    later(1100, () => ui!.win(earned, current.number, earnedCoins, settings.closet.coins));
+    later(1100, () => ui!.win(earned, current.night === undefined ? current.number + 1 : settings.level, earnedCoins, settings.closet.coins, current.night === undefined ? null : settings.tonight));
     // Get the next town ready while the player celebrates.
-    later(1500, () => build(current.number + 1));
+    later(1500, () => build(current.night === undefined ? current.number + 1 : settings.level));
   }
 
   function goDark(): void {
@@ -274,7 +294,7 @@ async function start(): Promise<void> {
     sound.lose();
     music.dip(2000);
     vibrate(120);
-    later(DARK_MS, () => ui!.lose(current.number, left));
+    later(DARK_MS, () => ui!.lose(left));
   }
 
   /** Runs later, unless a new game has started by then. */
@@ -290,15 +310,22 @@ async function start(): Promise<void> {
   }
 
   function play(number: number): void {
+    begin(build(number));
+  }
+
+  function begin(level: Level): void {
     game++;
-    const again = current?.number === number;
-    current = build(number);
+    const again = current === level;
+    const { number, night } = level;
+    current = level;
+    cast.behave();
     state = newGame(current.town, current.columns);
     playback.clear();
     sound.stopTune();
     ui!.clear();
     if (again) village.reset();
     else village.show(current);
+    turntable.reset();
     stage.showAll();
     flies.reset();
     lit = chain = peak = taps = 0;
@@ -310,11 +337,13 @@ async function start(): Promise<void> {
     applySettings();
     showProgress();
     guide();
-    if (number === 1) ui!.tip('Light starts at the golden lantern in the middle. Tap a jar!');
+    if (night !== undefined) ui!.tip('Everyone gets this village tonight. Can you light it on the first try?', 5000);
+    else if (number === 1) ui!.tip('Light starts at the golden lantern in the middle. Tap a jar!');
     else if (number === 8) teach('zoom', 'The village is growing! Pinch to zoom in for a closer look.', 6000);
     else if (number === 4) teach('peek', 'Not sure? Hold a jar to peek at where its fireflies go.', 6000);
     else if (number === 2) teach('color', 'Fireflies only light lanterns of their own color.', 5000);
     else if (number === 3) teach('wires', 'Light travels along the wires. Tap a lantern to see what it is linked to.', 6500);
+    else if (number >= 5 && !settings.seen.includes('spin')) teach('spin', 'Drag sideways to turn the village all the way around.', 5000);
     else teach('outward', 'Light starts at the golden lantern in the middle and spreads outward. Shining lanterns can be lit next.', 6500);
   }
 
@@ -324,7 +353,17 @@ async function start(): Promise<void> {
     state = result.state;
     taps++;
     hint.restart();
-    if (state.status === 'won') {
+    const { night } = current;
+    if (night !== undefined && taps === 1) {
+      settings = { ...settings, tonight: triedTonight(settings.tonight, night) };
+      saveSettings(store, settings);
+    }
+    if (state.status === 'won' && night !== undefined) {
+      const win = wonTonight(settings.tonight, night, paws(state));
+      earnedCoins = win.coins;
+      settings = { ...settings, tonight: win.tonight, closet: { ...settings.closet, coins: settings.closet.coins + earnedCoins } };
+      saveSettings(store, settings);
+    } else if (state.status === 'won') {
       earnedCoins = coinsFor(paws(state), settings.paws[current.number] ?? 0);
       settings = withResult(settings, current.number, paws(state));
       settings = { ...settings, closet: { ...settings.closet, coins: settings.closet.coins + earnedCoins } };
@@ -538,12 +577,26 @@ async function start(): Promise<void> {
     );
   }
 
-  let zoomedIn = false;
   stage.onZoom = (scale) => {
     zoomedIn = scale > 1.05;
-    ui!.zoomed(zoomedIn, () => stage.showAll());
+    showWayBack();
   };
+  stage.onTurn = (by) => {
+    if (by === null) turntable.release();
+    else turntable.turn(by);
+    showWayBack();
+  };
+
+  function showWayBack(): void {
+    ui!.moved(zoomedIn, turntable.turned, () => {
+      turntable.home();
+      stage.showAll();
+    });
+  }
   stage.onHold = (hit) => {
+    mischief.touch();
+    // Nobody can plan with a cat on the village.
+    if (cast.napping) cast.behave();
     const column = hit && typeof hit === 'object' ? hit.column : null;
     jars.setHeld(column);
     village.showHint(column === null ? [] : preview(current.town, state, column));
@@ -569,7 +622,11 @@ async function start(): Promise<void> {
   };
   // Phones count the end of a tap, not its start, as permission to play music.
   for (const tap of ['pointerdown', 'pointerup', 'click']) document.addEventListener(tap, () => music.unlock());
-  document.addEventListener('visibilitychange', () => music.setAway(document.hidden));
+  document.addEventListener('visibilitychange', () => {
+    music.setAway(document.hidden);
+    // The game may have slept until the next evening.
+    if (!document.hidden) ui!.tonight(settings.level, nightOf(new Date()), settings.tonight);
+  });
   document.addEventListener('pointerdown', () => sound.unlock());
   if (Capacitor.isNativePlatform()) {
     // The phone's back button closes the menu first, then leaves the game.
@@ -591,8 +648,9 @@ async function start(): Promise<void> {
   /** The main menu, with the village of the next level behind it. */
   function home(anew = false): void {
     playing = false;
-    if (anew || current.number !== settings.level || taps > 0) play(settings.level);
+    if (anew || current.night !== undefined || current.number !== settings.level || taps > 0) play(settings.level);
     ui!.tip('');
+    ui!.tonight(settings.level, nightOf(new Date()), settings.tonight);
     ui!.welcome(settings.level, () => {
       playing = true;
       play(current.number);
@@ -638,6 +696,27 @@ async function start(): Promise<void> {
     });
   }
 
+  cast.onCork = (column, taken) => {
+    if (taken) {
+      jars.takeCork(column);
+      sound.clink();
+      vibrate(12);
+    } else jars.throwCorkBack();
+  };
+  jars.onCorkBack = () => sound.clink();
+
+  /** Now and then Marley does something silly on his own. It never changes the puzzle. */
+  function stirMarley(dt: number, quiet: boolean): void {
+    const free = quiet && !settings.reducedMotion && !stage.focused && !presenting;
+    if (!free && !playback.idle) return;
+    if (!free) cast.behave();
+    const act = mischief.update(dt, free && cast.calm);
+    if (!act) return;
+    const corks = [0, 1, 2].filter((column) => jars.hasJar(column));
+    if (act !== 'cork') cast.misbehave(act);
+    else if (corks.length > 0) cast.misbehave('cork', corks[Math.floor(Math.random() * corks.length)]);
+  }
+
   play(settings.level);
   ui.tip('');
   let size = 1;
@@ -652,12 +731,19 @@ async function start(): Promise<void> {
     // Up close, for the wardrobe, photos and presents, Marley always has his full size.
     const goal = stage.focused ? 1 : roomSize(current.number);
     if (size !== goal) resize(Math.abs(goal - size) < 0.002 ? goal : size + (goal - size) * (1 - Math.exp(-dt / 190)));
+    const quiet = state.status === 'playing' && playback.idle && !ui!.menuOpen && !ui!.backupOpen && !ui!.wipeOpen && !dressing.open;
+    stirMarley(dt, quiet);
     playback.update(dt);
     flies.showFlights(playback.flights());
     stage.setGlow(village.share);
     cast.update(dt);
+    turntable.update(dt);
+    village.setTurn(turntable.angle, turntable.size);
     village.update(dt);
-    hint.update(dt, playing && state.status === 'playing' && playback.idle && !ui!.menuOpen && !ui!.backupOpen && !ui!.wipeOpen && !dressing.open);
+    hint.update(dt, playing && quiet);
+    flies.visitor = cast.visitor;
+    cast.teeth(point, turn);
+    jars.carryCork(point, turn);
     jars.setHelp(hint.shown);
     jars.update(dt);
     flies.update(dt);
