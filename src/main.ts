@@ -397,9 +397,9 @@ async function start(): Promise<void> {
         cast.ask('wow');
         window.setTimeout(() => {
           opening = false;
-          const { item } = bought;
+          const { item, double } = bought;
           const { closet } = settings;
-          dressing.prize(item, closet.coins, closet.owned.length < ITEMS.length, () => {
+          dressing.prize(item, double, closet.coins, closet.owned.length < ITEMS.length, () => {
             if (closet.worn[item.slot] !== item.id) changeCloset(wear(settings.closet, item.id));
             sound.chain(3);
             closePrize();

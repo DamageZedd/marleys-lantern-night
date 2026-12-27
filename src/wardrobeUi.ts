@@ -1,6 +1,6 @@
 import { BY_ID, ITEMS } from './game/catalog.ts';
 import type { Item, Rarity, Slot } from './game/catalog.ts';
-import { BOX_PRICE, SLOTS } from './game/wardrobe.ts';
+import { BOX_PRICE, DOUBLE_PRICE, SLOTS } from './game/wardrobe.ts';
 import type { Closet } from './game/wardrobe.ts';
 
 const TAB: Record<Slot, string> = { hat: 'Hats', collar: 'Collars', outfit: 'Outfits', shoes: 'Shoes' };
@@ -116,13 +116,14 @@ export class WardrobeUi {
     find('wardrobe').classList.toggle('opening', on);
   }
 
-  prize(item: Item, coins: number, more: boolean, wear: () => void, again: () => void, done: () => void): void {
+  prize(item: Item, double: boolean, coins: number, more: boolean, wear: () => void, again: () => void, done: () => void): void {
     find('prize').hidden = false;
     find('prize').className = item.rarity;
-    find('prize-title').textContent = KIND[item.rarity];
+    find('prize-title').textContent = double ? 'A double!' : KIND[item.rarity];
     find<HTMLImageElement>('prize-picture').src = picture(item);
     find('prize-name').textContent = item.name;
-    find('prize-kind').textContent = TAB[item.slot];
+    find('prize-kind').innerHTML = double ? `Sold for <span class="coins">${DOUBLE_PRICE}</span>` : `${TAB[item.slot]} · ${item.rarity}`;
+    find('prize-wear').hidden = double;
     find('prize-wear').onclick = wear;
     const next = find<HTMLButtonElement>('prize-again');
     next.disabled = !more || coins < BOX_PRICE;

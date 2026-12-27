@@ -35,12 +35,26 @@ test('a box costs coins and cannot be opened without enough', () => {
   expect(opened.closet.owned).toEqual([opened.item.id]);
 });
 
-test('boxes never repeat, and hold everything in the end', () => {
-  let closet = rich();
-  for (let i = 0; i < ITEMS.length; i++) closet = openBox(closet)!.closet;
-  expect(new Set(closet.owned).size).toBe(ITEMS.length);
-  expect(openBox(closet)).toBeNull();
-  expect(closet.coins).toBe(100_000 - ITEMS.length * BOX_PRICE);
+test('a double is sold for half the price of a box', () => {
+  const closet = { ...rich(BOX_PRICE), owned: ITEMS.slice(1).map((i) => i.id) };
+  const opened = openBox(closet, () => 0.99)!;
+  expect(opened.double).toBe(true);
+  expect(opened.closet.coins).toBe(BOX_PRICE / 2);
+  expect(opened.closet.owned).toEqual(closet.owned);
+});
+
+test('there is nothing left to open once everything is found', () => {
+  expect(openBox({ ...rich(), owned: ITEMS.map((i) => i.id) })).toBeNull();
+});
+
+test('every rarity turns up as often as promised', () => {
+  let seed = 5;
+  const random = (): number => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  const seen = { common: 0, rare: 0, golden: 0 };
+  for (let i = 0; i < 20_000; i++) seen[openBox(rich(), random)!.item.rarity]++;
+  expect(seen.common / 20_000).toBeCloseTo(0.62, 1);
+  expect(seen.rare / 20_000).toBeCloseTo(0.28, 1);
+  expect(seen.golden / 20_000).toBeCloseTo(0.1, 1);
 });
 
 test('any roll of the dice gives an item', () => {
@@ -68,7 +82,13 @@ test('things that are not owned cannot be worn', () => {
   expect(wear(rich(), 'hat_crown').worn).toEqual(NOTHING);
 });
 
-test('boxes are fully random: everything still missing has the same chance', () => {
-  const found = ITEMS.map((_, i) => openBox(rich(), () => (i + 0.5) / ITEMS.length)!.item.id);
-  expect(new Set(found).size).toBe(ITEMS.length);
+test('within a rarity every item has the same chance, in no fixed order', () => {
+  for (const [start, share, kind] of [[0, 0.62, 'common'], [0.62, 0.28, 'rare'], [0.9, 0.1, 'golden']] as const) {
+    const all = ITEMS.filter((i) => i.rarity === kind);
+    const found = all.map((_, i) => {
+      const rolls = [start + share / 2, (i + 0.5) / all.length];
+      return openBox(rich(), () => rolls.shift()!)!.item.id;
+    });
+    expect(new Set(found).size).toBe(all.length);
+  }
 });

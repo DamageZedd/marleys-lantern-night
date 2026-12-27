@@ -1,5 +1,5 @@
 import { BY_ID, ITEMS } from './catalog.ts';
-import type { Item, Slot } from './catalog.ts';
+import type { Item, Rarity, Slot } from './catalog.ts';
 import type { Paws } from '../settings.ts';
 
 export const SLOTS: Slot[] = ['hat', 'collar', 'outfit', 'shoes'];
@@ -13,20 +13,33 @@ export interface Closet {
 }
 
 export const BOX_PRICE = 30;
+/** What a double sells for. */
+export const DOUBLE_PRICE = BOX_PRICE / 2;
 /** What a win pays: 10 coins, and 5 more for each extra paw. A replay only pays for paws that are new. */
 export function coinsFor(paws: Paws, before: Paws): number {
   if (paws === 0) return 0;
   return before === 0 ? 5 + paws * 5 : Math.max(0, paws - before) * 5;
 }
 
-/** Buys one gift box. It always holds something new, and everything still missing is equally likely. Returns null without enough coins, or when nothing is left to find. */
-export function openBox(closet: Closet, random: () => number = Math.random): { closet: Closet; item: Item } | null {
-  if (closet.coins < BOX_PRICE) return null;
-  const owned = new Set(closet.owned);
-  const left = ITEMS.filter((item) => !owned.has(item.id));
-  if (left.length === 0) return null;
-  const item = left[Math.min(left.length - 1, Math.floor(random() * left.length))];
-  return { item, closet: { ...closet, coins: closet.coins - BOX_PRICE, owned: [...closet.owned, item.id] } };
+/** How often a box holds each kind. Within a kind, every item is equally likely. */
+const CHANCE: [Rarity, number][] = [['common', 0.62], ['rare', 0.28], ['golden', 0.1]];
+
+export interface Opened {
+  closet: Closet;
+  item: Item;
+  /** Marley already had this one, so it was sold for half the price of a box. */
+  double: boolean;
+}
+
+/** Buys one gift box. Returns null without enough coins, or when everything is found. */
+export function openBox(closet: Closet, random: () => number = Math.random): Opened | null {
+  if (closet.coins < BOX_PRICE || closet.owned.length >= ITEMS.length) return null;
+  let roll = random();
+  const [kind] = CHANCE.find(([, share]) => (roll -= share) < 0) ?? CHANCE[0];
+  const pool = ITEMS.filter((item) => item.rarity === kind);
+  const item = pool[Math.min(pool.length - 1, Math.floor(random() * pool.length))];
+  const double = closet.owned.includes(item.id);
+  return { item, double, closet: { ...closet, coins: closet.coins - BOX_PRICE + (double ? DOUBLE_PRICE : 0), owned: double ? closet.owned : [...closet.owned, item.id] } };
 }
 
 /** Puts something on, or takes it off if Marley already wears it. */
