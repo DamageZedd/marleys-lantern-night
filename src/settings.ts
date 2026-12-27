@@ -1,3 +1,6 @@
+import { NOTHING, readCloset } from './game/wardrobe.ts';
+import type { Closet } from './game/wardrobe.ts';
+
 export type Paws = 0 | 1 | 2 | 3;
 
 export interface Settings {
@@ -9,13 +12,15 @@ export interface Settings {
   level: number;
   /** The best result of every finished level. */
   paws: Record<number, Paws>;
+  /** Coins, and everything Marley owns and wears. */
+  closet: Closet;
   /** Lessons that were already shown. */
   seen: string[];
 }
 
 export const KEY = 'marleys-lantern-night-2';
 
-export const DEFAULTS: Settings = { muted: false, music: true, reducedMotion: false, strongSymbols: false, level: 1, paws: {}, seen: [] };
+export const DEFAULTS: Settings = { muted: false, music: true, reducedMotion: false, strongSymbols: false, level: 1, paws: {}, closet: { coins: 0, owned: [], worn: NOTHING }, seen: [] };
 
 export function loadSettings(store: Pick<Storage, 'getItem'> | null): Settings {
   let saved: Partial<Record<keyof Settings, unknown>> = {};
@@ -31,14 +36,15 @@ export function loadSettings(store: Pick<Storage, 'getItem'> | null): Settings {
       if (Number.isInteger(Number(level)) && (value === 1 || value === 2 || value === 3)) paws[Number(level)] = value;
     }
   }
-  const level = saved.level;
+  const level = typeof saved.level === 'number' && Number.isInteger(saved.level) && saved.level > 0 ? saved.level : 1;
   return {
     muted: saved.muted === true,
     music: saved.music !== false,
     reducedMotion: saved.reducedMotion === true,
     strongSymbols: saved.strongSymbols === true,
-    level: typeof level === 'number' && Number.isInteger(level) && level > 0 ? level : 1,
+    level,
     paws,
+    closet: readCloset(saved.closet, level),
     seen: Array.isArray(saved.seen) ? saved.seen.filter((s): s is string => typeof s === 'string') : [],
   };
 }
@@ -47,6 +53,11 @@ export function loadSettings(store: Pick<Storage, 'getItem'> | null): Settings {
 export function withResult(settings: Settings, level: number, paws: Paws): Settings {
   const best = Math.max(paws, settings.paws[level] ?? 0) as Paws;
   return { ...settings, level: Math.max(settings.level, level + 1), paws: { ...settings.paws, [level]: best } };
+}
+
+/** Starts the levels over. Coins and clothes stay: Marley keeps his things. */
+export function newJourney(settings: Settings): Settings {
+  return { ...settings, level: 1, paws: {} };
 }
 
 export function saveSettings(store: Pick<Storage, 'setItem'> | null, settings: Settings): void {

@@ -1,6 +1,7 @@
 import { Color, Euler, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, Quaternion, SphereGeometry, Vector3 } from 'three';
 import { JAR_X, JAR_Z } from './jarsView.ts';
 import type { Actor } from './models.ts';
+import { Dresser } from './outfits.ts';
 import { Route } from './route.ts';
 import type { Stage } from './stage.ts';
 import { glowTexture } from './symbols.ts';
@@ -26,8 +27,9 @@ const SCALE = 10.5;
 const ROUGHNESS: Record<string, number> = { K_skin: 0.62, K_hair: 0.5, K_eye: 0.08, K_gloss: 0.25, K_cloth: 0.92 };
 const ease = (t: number): number => t * t * (3 - 2 * t);
 
-const HOME = { x: 3.75, z: -3.75 };
+export const HOME = { x: 3.75, z: -3.75 };
 const FACE_JARS = -0.36;
+const SPLAY = -0.42;
 /** One unit of Marley's model, in the scene. A little smaller near the jars, where the camera is closest. */
 const CAT_SCALE = 3.05;
 /** Where Marley stands to swat each jar: behind it and to its left. */
@@ -50,6 +52,7 @@ export class Cast {
   private lift = new Vector3();
   /** Marley steps toward the middle to stay in view while standing side-on. */
   private aside = 0;
+  readonly dresser: Dresser;
   private contact: Mesh<PlaneGeometry, MeshBasicMaterial>;
   private kaitlyn: Actor;
   /** How strongly each face and each pose shows, from 0 to 1. */
@@ -78,6 +81,7 @@ export class Cast {
       // Black fur needs a soft edge of light to stand out at night.
       glowSoftly(look, '#8fa2ea', 1.2, 0.6, look.name === 'M_face');
     }
+    this.dresser = new Dresser(marley);
     const contact = new Mesh(new PlaneGeometry(1.5, 1.9).rotateX(-Math.PI / 2), new MeshBasicMaterial({ map: glowTexture(), color: '#140703', transparent: true, depthWrite: false }));
     contact.position.y = 0.006;
     this.contact = contact;
@@ -211,6 +215,10 @@ export class Cast {
       bones.get(name)?.quaternion.multiply(this.extra.setFromEuler(this.angles.set(x, y, z)));
     };
     const still = moment.kind === 'rest' ? 1 : 0;
+    // Sitting, the back feet rest beside the front ones, so shoes have room.
+    const sitting = weights.get('sit') ?? 0;
+    lean('thighL', 0, 0, SPLAY * sitting);
+    lean('thighR', 0, 0, -SPLAY * sitting);
     const quick = mood === 'happy' ? 2.2 : 1;
     for (let i = 1; i < 6; i++) lean(`tail${i}`, 0, 0, Math.sin((time / 620) * quick - i * 0.55) * 0.09 * (mood === 'worried' ? 0.35 : 1));
     lean('chest', Math.sin(time / 850) * 0.014, 0, 0);

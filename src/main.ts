@@ -10,20 +10,36 @@ import { solve } from './game/players.ts';
 import { newGame, paws, tap } from './game/rules.ts';
 import { BRANCHES, TAIL_SLOT } from './game/types.ts';
 import type { GameEvent, GameState, Group } from './game/types.ts';
-import { KEY, loadSettings, saveSettings, withResult } from './settings.ts';
+import { KEY, loadSettings, newJourney, saveSettings, withResult } from './settings.ts';
 import type { Settings } from './settings.ts';
 import { Ui } from './ui.ts';
+import { BY_ID, ITEMS } from './game/catalog.ts';
+import type { Slot } from './game/catalog.ts';
+import { coinsFor, openBox, takeOff, wear } from './game/wardrobe.ts';
+import type { Closet } from './game/wardrobe.ts';
+import { WardrobeUi } from './wardrobeUi.ts';
+import { Gift } from './view/gift.ts';
 import { Fireflies } from './view/fireflies.ts';
 import { JarsView } from './view/jarsView.ts';
-import { Cast } from './view/marley.ts';
+import { Cast, HOME } from './view/marley.ts';
 import { loadModels } from './view/models.ts';
 import { Playback } from './view/playback.ts';
 import { room } from './view/room.ts';
 import { Stage } from './view/stage.ts';
+import type { Focus } from './view/stage.ts';
 import { TownView } from './view/townView.ts';
 
 const DARK_MS = 1200;
 const SEASON = { spring: 'Blossom Season', summer: 'Summer Evening', autumn: 'Harvest Moon', winter: 'First Snow' };
+
+/** Where the camera goes for each kind of clothing. Marley sits at HOME, turned a little toward the jars. */
+const LOOK_AT: Record<Slot | 'gift', Focus> = {
+  hat: { at: [HOME.x, 4.3, HOME.z + 0.9], distance: 15, yaw: -0.05, lower: 0.42 },
+  collar: { at: [HOME.x, 3.3, HOME.z + 0.9], distance: 15, yaw: -0.15, lower: 0.42 },
+  outfit: { at: [HOME.x, 2.5, HOME.z + 0.3], distance: 23, yaw: -0.65, lower: 0.42 },
+  shoes: { at: [HOME.x, 0.8, HOME.z + 1.2], distance: 13, yaw: -0.2, lower: 0.42 },
+  gift: { at: [HOME.x - 1.4, 2.2, HOME.z + 1.2], distance: 25, yaw: 0.05, lower: 0.1 },
+};
 
 function storage(): Storage | null {
   try {
@@ -46,6 +62,7 @@ async function start(): Promise<void> {
   const flies = new Fireflies(scene, models, stage.camera);
   const sound = new Sound();
   const music = new Music();
+  const gift = new Gift(scene, { x: HOME.x - 2.6, z: HOME.z + 2.6 });
 
   const store = storage();
   let settings: Settings = loadSettings(store);
@@ -66,6 +83,7 @@ async function start(): Promise<void> {
   let peak = 0;
   let tailUsed = false;
   let taps = 0;
+  let earnedCoins = 0;
   let game = 0;
   const point = new Vector3();
 
@@ -82,6 +100,15 @@ async function start(): Promise<void> {
       settings = { ...settings, ...change };
       saveSettings(store, settings);
       applySettings();
+    },
+    wardrobe: (buy) => openWardrobe(buy),
+    home: () => home(),
+    newGame: () => {
+      settings = newJourney(settings);
+      saveSettings(store, settings);
+      playing = true;
+      play(1);
+      ui!.leaveHome();
     },
   });
 
@@ -185,7 +212,7 @@ async function start(): Promise<void> {
     sound.win();
     music.dip(6500);
     vibrate([30, 60, 30, 60, 80]);
-    later(1100, () => ui!.win(earned, current.number));
+    later(1100, () => ui!.win(earned, current.number, earnedCoins, settings.closet.coins));
     // Get the next town ready while the player celebrates.
     later(1500, () => build(current.number + 1));
   }
@@ -247,7 +274,9 @@ async function start(): Promise<void> {
     state = result.state;
     taps++;
     if (state.status === 'won') {
+      earnedCoins = coinsFor(paws(state), settings.paws[current.number] ?? 0);
       settings = withResult(settings, current.number, paws(state));
+      settings = { ...settings, closet: { ...settings.closet, coins: settings.closet.coins + earnedCoins } };
       saveSettings(store, settings);
     }
     vibrate(10);
@@ -272,6 +301,103 @@ async function start(): Promise<void> {
     return best?.id ?? null;
   }
 
+  function pet(): void {
+    cast.ask('pet');
+    sound.purr();
+    music.dip(1100);
+    vibrate([20, 30, 20, 30, 20]);
+  }
+
+  // ---- the wardrobe
+  const dressing = new WardrobeUi({
+    close: closeWardrobe,
+    look: (slot) => {
+      dressing.update(settings.closet, slot);
+      stage.setFocus(LOOK_AT[slot]);
+    },
+    wear: (id) => {
+      changeCloset(wear(settings.closet, id));
+      sound.chain(2);
+    },
+    takeOff: (slot) => changeCloset(takeOff(settings.closet, slot)),
+    buy: buyBox,
+  });
+  let opening = false;
+
+  function changeCloset(closet: Closet): void {
+    settings = { ...settings, closet };
+    saveSettings(store, settings);
+    applySettings();
+    dressing.update(closet);
+    void cast.dresser.wear(closet.worn);
+  }
+
+  function openWardrobe(buy: boolean): void {
+    ui!.stepAside(true);
+    dressing.show(true);
+    village.root.visible = false; // It would stand in front of Marley.
+    dressing.opening(false);
+    dressing.update(settings.closet);
+    stage.setFocus(LOOK_AT[dressing.slot]);
+    if (state.status !== 'playing') cast.ask('idle');
+    if (buy) buyBox();
+  }
+
+  function closeWardrobe(): void {
+    if (opening) return;
+    dressing.hidePrize();
+    dressing.show(false);
+    gift.hide();
+    ui!.stepAside(false);
+    village.root.visible = true;
+    ui!.boxes(settings.closet.coins);
+    stage.setFocus(null);
+  }
+
+  function closePrize(): void {
+    dressing.hidePrize();
+    gift.hide();
+    dressing.opening(false);
+    stage.setFocus(LOOK_AT[dressing.slot]);
+  }
+
+  function buyBox(): void {
+    if (opening) return;
+    const bought = openBox(settings.closet);
+    if (!bought) return;
+    opening = true;
+    // Saved right away, so a closed game never loses a box that was paid for.
+    changeCloset(bought.closet);
+    dressing.hidePrize();
+    dressing.opening(true);
+    stage.setFocus(LOOK_AT.gift);
+    gift.open(
+      () => {
+        sound.clink();
+        music.dip(500);
+        vibrate(20);
+      },
+      () => {
+        sound.chain(4);
+        music.dip(1200);
+        vibrate([20, 40, 40]);
+        cast.ask('wow');
+        window.setTimeout(() => {
+          opening = false;
+          const { item } = bought;
+          const { closet } = settings;
+          dressing.prize(item, closet.coins, closet.owned.length < ITEMS.length, () => {
+            if (closet.worn[item.slot] !== item.id) changeCloset(wear(settings.closet, item.id));
+            sound.chain(3);
+            closePrize();
+            dressing.update(settings.closet, item.slot);
+            stage.setFocus(LOOK_AT[item.slot]);
+          }, buyBox, closePrize);
+        }, 450);
+      },
+    );
+  }
+
   let zoomedIn = false;
   stage.onZoom = (scale) => {
     zoomedIn = scale > 1.05;
@@ -284,6 +410,10 @@ async function start(): Promise<void> {
   };
   stage.onTap = (hit, x, y) => {
     sound.unlock();
+    if (dressing.open) {
+      if (hit === 'marley') pet();
+      return;
+    }
     const lantern = hit && typeof hit === 'object' ? null : lanternAt(x, y);
     if (lantern !== null) {
       village.pick(lantern);
@@ -292,10 +422,7 @@ async function start(): Promise<void> {
     }
     if (hit === 'marley') {
       if (state.status !== 'playing' || waiting.some((g) => g.slot === TAIL_SLOT)) return;
-      cast.ask('pet');
-      sound.purr();
-      music.dip(1100);
-      vibrate([20, 30, 20, 30, 20]);
+      pet();
     } else if (hit === 'kaitlyn') {
       if (state.status === 'playing') cast.ask('wow');
     } else if (hit && typeof hit === 'object') pour(hit.column);
@@ -307,12 +434,25 @@ async function start(): Promise<void> {
   if (Capacitor.isNativePlatform()) {
     // The phone's back button closes the menu first, then leaves the game.
     void App.addListener('backButton', () => {
-      if (ui!.menuOpen) ui!.openMenu(false);
+      if (dressing.prizeOpen) closePrize();
+      else if (dressing.open) closeWardrobe();
+      else if (ui!.asking) ui!.askNewGame(false);
+      else if (ui!.menuOpen) ui!.openMenu(false);
       else void App.minimizeApp();
     });
   }
 
   let playing = false;
+  /** The main menu, with the village of the next level behind it. */
+  function home(): void {
+    playing = false;
+    if (current.number !== settings.level || taps > 0) play(settings.level);
+    ui!.tip('');
+    ui!.welcome(settings.level, () => {
+      playing = true;
+      play(current.number);
+    });
+  }
   play(settings.level);
   ui.tip('');
   stage.start((dt) => {
@@ -323,15 +463,27 @@ async function start(): Promise<void> {
     village.update(dt);
     jars.update(dt);
     flies.update(dt);
+    gift.update(dt);
     ui!.hand(playing && !zoomedIn && pointing !== null && playback.idle ? stage.toScreen(jars.top(pointing, point)) : null);
   });
-  ui.welcome(settings.level, () => {
-    playing = true;
-    play(current.number);
-  });
+  home();
+  void cast.dresser.wear(settings.closet.worn);
+  let thinned = false;
+  stage.onSlow = () => {
+    if (thinned) return false;
+    cast.dresser.fur.thin();
+    return (thinned = true);
+  };
 
   if (import.meta.env.DEV) {
     Object.assign(window, {
+      cast,
+      stage,
+      scene,
+      ITEMS,
+      BY_ID,
+      give: (closet: Partial<Closet>) => changeCloset({ ...settings.closet, ...closet }),
+      openWardrobe,
       pour,
       play,
       state: () => state,

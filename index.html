@@ -23,7 +23,9 @@
       <h2 class="gold">Town<br />Complete!</h2>
       <div id="win-paws" role="img"></div>
       <p class="ribbon" id="win-hint"></p>
+      <p id="win-coins" class="coins big"></p>
       <button id="next" class="green" type="button">Next Level</button>
+      <button id="win-box" class="purple" type="button"></button>
       <button id="replay" class="wood" type="button">Play again</button>
     </section>
     <section id="lose" class="card" hidden>
@@ -38,13 +40,52 @@
       <label><input id="music" type="checkbox" /> Music</label>
       <label><input id="calm" type="checkbox" /> Less motion</label>
       <label><input id="symbols" type="checkbox" /> Bigger color symbols</label>
+      <div class="pair">
+        <button id="to-wardrobe" class="wood" type="button">Wardrobe</button>
+        <button id="to-home" class="wood" type="button">Main menu</button>
+      </div>
       <button id="close" class="green" type="button">Back to the game</button>
     </section>
     <section id="splash">
       <h1 class="gold">Marley's<br />Lantern Night</h1>
       <div id="load"><i></i></div>
       <p id="loading">Waking up the fireflies…</p>
-      <button id="play" class="green" type="button" hidden></button>
+      <nav id="home" hidden>
+        <button id="play" class="green" type="button"></button>
+        <button id="wardrobe-open" class="purple" type="button">Wardrobe <span class="coins" data-coins></span></button>
+        <button id="new-game" class="wood" type="button">New Game</button>
+      </nav>
+    </section>
+    <section id="sure" class="card" hidden>
+      <h2>Start over?</h2>
+      <p>You will go back to Level 1. Marley keeps all his clothes and coins.</p>
+      <button id="sure-no" class="green" type="button">Keep playing</button>
+      <button id="sure-yes" class="wood" type="button">Start at Level 1</button>
+    </section>
+    <section id="wardrobe" hidden>
+      <header>
+        <button id="wardrobe-close" class="wood" type="button">Done</button>
+        <h2 class="gold">Wardrobe</h2>
+        <span class="coins" data-coins></span>
+      </header>
+      <div id="closet">
+        <div id="tabs" role="tablist"></div>
+        <div id="things"></div>
+        <button id="box" class="purple" type="button"></button>
+      </div>
+    </section>
+    <section id="prize" hidden>
+      <h2 class="gold" id="prize-title"></h2>
+      <div id="prize-card">
+        <img id="prize-picture" alt="" />
+        <b id="prize-name"></b>
+        <span id="prize-kind"></span>
+      </div>
+      <button id="prize-wear" class="green" type="button">Put it on!</button>
+      <div class="pair">
+        <button id="prize-again" class="purple" type="button"></button>
+        <button id="prize-done" class="wood" type="button">Done</button>
+      </div>
     </section>
     <script type="module" src="/src/main.ts"></script>
   </body>

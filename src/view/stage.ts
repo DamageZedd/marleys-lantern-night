@@ -18,6 +18,14 @@ import { panBy, WHOLE, zoomAt } from './zoom.ts';
 import type { Zoom } from './zoom.ts';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
+/** A closer look at one thing. `lower` is the share of the screen that a panel covers from below. */
+export interface Focus {
+  at: [number, number, number];
+  distance: number;
+  yaw: number;
+  lower: number;
+}
+
 export type Hit = { column: number } | 'marley' | 'kaitlyn' | 'town' | null;
 
 /** The point the camera looks at, and how steeply it looks down. */
@@ -108,6 +116,8 @@ export class Stage {
   private shakeFor = 0;
   private zoom: Zoom = WHOLE;
   private pinch: { far: number; x: number; y: number } | null = null;
+  private focus: Focus | null = null;
+  private near = { share: 0, at: new Vector3(), distance: 30, yaw: 0, lower: 0, spin: 0 };
   /** Called when the player zooms in or out. */
   onZoom: (scale: number) => void = () => {};
   private frames = 0;
@@ -170,6 +180,15 @@ export class Stage {
     this.setZoom(WHOLE);
   }
 
+  /** Moves in on something, or back to the whole table with null. A finger then turns the view around it. */
+  setFocus(focus: Focus | null): void {
+    if (focus && !this.focus) {
+      this.showAll();
+      if (this.near.share < 0.01) Object.assign(this.near, { at: new Vector3(...focus.at), distance: focus.distance, yaw: focus.yaw, lower: focus.lower, spin: 0 });
+    }
+    this.focus = focus;
+  }
+
   /** The village lights up the whole room as it wakes. `share` runs from 0 to 1. */
   setGlow(share: number): void {
     this.warmth.intensity = 10 + share * 38;
@@ -200,6 +219,22 @@ export class Stage {
         view: (yaw: number, pitch: number) => {
           placeCamera(this.camera, this.fit, window.innerWidth / window.innerHeight, yaw, pitch);
           this.renderer.render(this.scene, this.camera);
+        },
+        snapshot: (size: number, look: (camera: PerspectiveCamera) => void, sky: string): string => {
+          const { renderer: r, scene } = this;
+          const old = { ratio: r.getPixelRatio(), sky: scene.background };
+          const camera = new PerspectiveCamera(26, 1, 0.5, 160);
+          look(camera);
+          scene.background = new Color(sky);
+          r.setPixelRatio(1);
+          r.setSize(size, size, false);
+          r.shadowMap.needsUpdate = true;
+          r.render(scene, camera);
+          const picture = this.canvas.toDataURL('image/webp', 0.9);
+          scene.background = old.sky;
+          r.setPixelRatio(old.ratio);
+          r.setSize(window.innerWidth, window.innerHeight, false);
+          return picture;
         },
         info: () => ({ ...this.renderer.info.render, ...this.renderer.info.memory }),
       });
@@ -243,6 +278,10 @@ export class Stage {
       const moved = { x: (e.clientX - p.lastX) / window.innerWidth, y: (e.clientY - p.lastY) / window.innerHeight };
       p.lastX = e.clientX;
       p.lastY = e.clientY;
+      if (this.focus) {
+        this.near.spin -= moved.x * 4.5;
+        return;
+      }
       if (pointers.size > 1) {
         const [a, b] = [...pointers.values()];
         const now = { far: Math.hypot(a.lastX - b.lastX, a.lastY - b.lastY), x: (a.lastX + b.lastX) / 2 / window.innerWidth, y: (a.lastY + b.lastY) / 2 / window.innerHeight };
@@ -270,6 +309,7 @@ export class Stage {
     // A mouse wheel zooms too, for playing on a computer.
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
+      if (this.focus) return;
       this.setZoom(zoomAt(this.zoom, Math.exp(-e.deltaY / 500), e.clientX / window.innerWidth, e.clientY / window.innerHeight));
     }, { passive: false });
   }
@@ -299,7 +339,37 @@ export class Stage {
       this.turn.pitch + calm * Math.sin(this.time / 5300) * 0.012,
       this.zoom,
     );
+    this.moveCloser(dt);
   }
+
+  private moveCloser(dt: number): void {
+    const { near, focus, camera } = this;
+    const ease = 1 - Math.exp(-dt / (this.reducedMotion ? 40 : 190));
+    near.share += ((focus ? 1 : 0) - near.share) * ease;
+    if (!focus && near.share < 0.002) {
+      near.share = 0;
+      return;
+    }
+    if (focus) {
+      near.at.lerp(new Vector3(...focus.at), ease);
+      near.distance += (focus.distance - near.distance) * ease;
+      near.yaw += (focus.yaw - near.yaw) * ease;
+      near.lower += (focus.lower - near.lower) * ease;
+      if (![...this.pointers.values()].some((p) => p.dragged)) near.spin *= Math.exp(-dt / 1600);
+    }
+    const s = near.share * near.share * (3 - 2 * near.share);
+    const yaw = near.yaw + near.spin;
+    const tilt = 0.20;
+    const spot = new Vector3(Math.sin(yaw) * Math.cos(tilt), Math.sin(tilt), Math.cos(yaw) * Math.cos(tilt)).multiplyScalar(near.distance).add(near.at);
+    camera.position.lerp(spot, s);
+    camera.lookAt(LOOK.clone().lerp(near.at, s));
+    const aspect = window.innerWidth / window.innerHeight;
+    camera.setViewOffset(aspect, 1, 0, -(this.fit.shift * (1 - s) - (near.lower / 2) * s), aspect, 1);
+    camera.updateMatrixWorld();
+  }
+
+  /** Called when the phone cannot keep up, before the picture gets coarser. */
+  onSlow: () => boolean = () => false;
 
   /** Lowers the detail, one step at a time, if the phone cannot keep up. */
   private adaptQuality(dt: number): void {
@@ -308,6 +378,7 @@ export class Stage {
     this.slowFor = this.averageFrame > SLOW_FRAME_MS ? this.slowFor + dt : 0;
     if (this.slowFor < 2000) return;
     this.slowFor = 0;
+    if (this.onSlow()) return;
     if (this.renderer.getPixelRatio() > 1.25) this.renderer.setPixelRatio(1.25);
     else this.shadowEvery = 4;
   }

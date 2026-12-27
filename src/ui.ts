@@ -1,3 +1,4 @@
+import { BOX_PRICE } from './game/wardrobe.ts';
 import type { Paws, Settings } from './settings.ts';
 
 const HINT: Record<Exclude<Paws, 0>, string> = {
@@ -30,6 +31,10 @@ export function menuLevels(open: number): number[] {
 }
 
 interface Actions {
+  /** Opens the wardrobe, or a gift box right away. */
+  wardrobe(openBox: boolean): void;
+  home(): void;
+  newGame(): void;
   play(level: number): void;
   change(settings: Partial<Settings>): void;
 }
@@ -44,6 +49,22 @@ export class Ui {
     this.actions = actions;
     find('gear').onclick = () => this.openMenu(true);
     find('close').onclick = () => this.openMenu(false);
+    find('to-wardrobe').onclick = () => {
+      this.openMenu(false);
+      actions.wardrobe(false);
+    };
+    find('to-home').onclick = () => {
+      this.openMenu(false);
+      actions.home();
+    };
+    find('wardrobe-open').onclick = () => actions.wardrobe(false);
+    find('new-game').onclick = () => this.askNewGame(true);
+    find('sure-no').onclick = () => this.askNewGame(false);
+    find('sure-yes').onclick = () => {
+      this.askNewGame(false);
+      actions.newGame();
+    };
+    find('win-box').onclick = () => actions.wardrobe(find('win-box').dataset.buy === 'true');
     find<HTMLInputElement>('sound').onchange = (e) => actions.change({ muted: !(e.target as HTMLInputElement).checked });
     find<HTMLInputElement>('music').onchange = (e) => actions.change({ music: (e.target as HTMLInputElement).checked });
     find<HTMLInputElement>('calm').onchange = (e) => actions.change({ reducedMotion: (e.target as HTMLInputElement).checked });
@@ -63,14 +84,46 @@ export class Ui {
     find('load').hidden = true;
     find('loading').hidden = true;
     find('splash').classList.add('ready');
+    find('splash').hidden = false;
+    find('top').hidden = true;
+    find('home').hidden = false;
+    // A brand-new player has nothing to continue or to start over.
+    find('new-game').hidden = level === 1;
     const play = find('play');
-    play.hidden = false;
-    play.textContent = level === 1 ? 'Play' : `Play Level ${level}`;
+    play.innerHTML = level === 1 ? 'Play' : `Continue<small>Level ${level}</small>`;
     play.onclick = () => {
-      find('splash').hidden = true;
-      find('top').hidden = false;
+      this.leaveHome();
       start();
     };
+  }
+
+  /** The title goes away and the game's own bar comes back. */
+  leaveHome(): void {
+    find('splash').hidden = true;
+    find('top').hidden = false;
+  }
+
+  /** Keeps the win screen's gift button right after a visit to the wardrobe. */
+  boxes(coins: number): void {
+    const button = find('win-box');
+    const enough = coins >= BOX_PRICE;
+    button.textContent = enough ? 'Open a gift box!' : `Next gift box: ${coins} / ${BOX_PRICE} coins`;
+    button.dataset.buy = String(enough);
+    button.classList.toggle('ready', enough);
+  }
+
+  get asking(): boolean {
+    return !find('sure').hidden;
+  }
+
+  askNewGame(open: boolean): void {
+    find('sure').hidden = !open;
+    find('home').hidden = open;
+  }
+
+  /** Hides the game's own screens while the wardrobe is open. */
+  stepAside(away: boolean): void {
+    document.body.classList.toggle('dressing', away);
   }
 
   settings(settings: Settings, level: number, season: string): void {
@@ -79,6 +132,7 @@ export class Ui {
     find<HTMLInputElement>('music').checked = settings.music;
     find<HTMLInputElement>('calm').checked = settings.reducedMotion;
     find<HTMLInputElement>('symbols').checked = settings.strongSymbols;
+    for (const purse of document.querySelectorAll('[data-coins]')) purse.textContent = String(settings.closet.coins);
     find('level-name').textContent = `Level ${level}`;
     find('season').textContent = season;
     find('levels').replaceChildren(
@@ -149,7 +203,10 @@ export class Ui {
     if (at) hand.style.transform = `translate(${at.x}px, ${at.y}px)`;
   }
 
-  win(paws: Exclude<Paws, 0>, level: number): void {
+  win(paws: Exclude<Paws, 0>, level: number, earned: number, coins: number): void {
+    this.boxes(coins);
+    find('win-coins').textContent = earned > 0 ? `+${earned}` : '';
+    find('win-coins').hidden = earned === 0;
     this.tip('');
     find('win-paws').innerHTML = pawRow(paws);
     find('win-paws').setAttribute('aria-label', `${paws} of 3 paws`);

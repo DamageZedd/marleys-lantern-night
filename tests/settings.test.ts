@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { DEFAULTS, loadSettings, saveSettings, withResult } from '../src/settings.ts';
+import { DEFAULTS, loadSettings, newJourney, saveSettings, withResult } from '../src/settings.ts';
 
 const broken = {
   getItem: () => {
@@ -43,4 +43,27 @@ test('a win opens the next level, keeps the best paws, and never goes backward',
 
 test('music starts on for saves made before there was music', () => {
   expect(loadSettings({ getItem: () => '{"level":9}' }).music).toBe(true);
+});
+
+test('coins and clothes load back, and damaged ones are dropped', () => {
+  const load = (closet: unknown) => loadSettings({ getItem: () => JSON.stringify({ level: 1, closet }) }).closet;
+  const mine = { coins: 35, owned: ['hat_party', 'shoe_rain'], worn: { hat: 'hat_party', collar: null, outfit: null, shoes: null } };
+  expect(load(mine)).toEqual(mine);
+  expect(load({ coins: -5, owned: ['hat_party', 'nope', 'hat_party', 3], worn: { hat: 'hat_crown', shoes: 'hat_party', outfit: 9 } })).toEqual({ coins: 0, owned: ['hat_party'], worn: { hat: null, collar: null, outfit: null, shoes: null } });
+  expect(load('junk')).toEqual({ coins: 0, owned: [], worn: { hat: null, collar: null, outfit: null, shoes: null } });
+});
+
+test('players who were here before coins get some for the levels they won', () => {
+  expect(loadSettings({ getItem: () => '{"level":4}' }).closet.coins).toBe(45);
+  expect(loadSettings({ getItem: () => '{"level":500}' }).closet.coins).toBe(200);
+  expect(loadSettings(null).closet.coins).toBe(0);
+});
+
+test('a new game starts at level 1 but keeps coins, clothes and settings', () => {
+  const old = { ...DEFAULTS, level: 30, music: false, paws: { 3: 2 } as Record<number, 2>, closet: { ...DEFAULTS.closet, coins: 55, owned: ['hat_party'] } };
+  const fresh = newJourney(old);
+  expect(fresh.level).toBe(1);
+  expect(fresh.paws).toEqual({});
+  expect(fresh.closet).toEqual(old.closet);
+  expect(fresh.music).toBe(false);
 });
