@@ -22,13 +22,20 @@ import type { Models } from './models.ts';
 import { canvas, toTexture } from './paint.ts';
 import { countTexture, glowTexture, HEX } from './symbols.ts';
 
-export const JAR_X = [-3.15, 0, 3.15];
+/** A little left of the middle, which leaves room for the small jars on the right. */
+export const JAR_X = [-3.85, -0.7, 2.45];
 export const JAR_Z = 9.1;
 const HEIGHT = 2.35;
 const TIP_MS = 350;
 const GONE_MS = 760;
 const ARRIVE_MS = 330;
-const NEXT = { dx: 1.32, y: 0.5, dz: 0.9, scale: 0.36 };
+/** Where the jars that come next stand: the first one near the front, the one after it farther back and smaller. */
+const QUEUE = [
+  { dx: 1.52, dz: 0.95, scale: 0.5, label: 1.2 },
+  { dx: 1.52, dz: -1.05, scale: 0.4, label: 1.12 },
+];
+/** How wide the label of a front jar is. Labels of small jars shrink less than the jars, so they stay readable. */
+const LABEL = 1.9;
 const PROFILE = [[0, 0], [0.72, 0], [0.86, 0.06], [0.92, 0.2], [0.92, 1.35], [0.86, 1.55], [0.66, 1.72], [0.6, 1.8], [0.6, 1.92], [0.7, 1.95], [0.7, 2.04], [0.62, 2.07], [0.55, 2.05]];
 
 interface JarModel {
@@ -39,14 +46,15 @@ interface JarModel {
   own: { dispose(): void }[];
 }
 
-/** Three glass jars on the table. The next jar in each column stands behind, smaller. */
+/** Three glass jars on the table. The next two jars of each column stand beside it, smaller. */
 export class JarsView {
   readonly hitBoxes: Mesh[];
   private scene: Scene;
   private models: Models;
   private columns: Jar[][] = [[], [], []];
   private front: (JarModel | null)[] = [null, null, null];
-  private next: (JarModel | null)[] = [null, null, null];
+  /** For each place in the queue, the jar of every column. */
+  private queue: (JarModel | null)[][] = QUEUE.map(() => [null, null, null]);
   private tipping: { model: JarModel; age: number }[] = [];
   /** Jars that will be knocked over once Marley gets there. */
   private coming: { column: number; wait: number }[] = [];
@@ -55,6 +63,8 @@ export class JarsView {
   private help = 0;
   private held: number | null = null;
   private time = 0;
+  /** Jars shrink a little less than the room, so they stay easy to tap. */
+  private size = 1;
   private glass = new LatheGeometry(PROFILE.map(([r, y]) => new Vector2(r, y)), 36);
   private corkShape = new CylinderGeometry(0.58, 0.5, 0.46, 24);
   private corkLook: MeshStandardMaterial;
@@ -93,6 +103,10 @@ export class JarsView {
     this.useful = useful;
   }
 
+  setSize(size: number): void {
+    this.size = (1 + size) / 2;
+  }
+
   setHeld(column: number | null): void {
     this.held = column;
   }
@@ -103,9 +117,9 @@ export class JarsView {
     this.coming = [];
     this.columns = columns.map((c) => [...c]);
     for (let i = 0; i < 3; i++) {
-      for (const model of [this.front[i], this.next[i]]) if (model) this.discard(model);
+      for (const model of [this.front[i], ...this.queue.map((q) => q[i])]) if (model) this.discard(model);
       this.front[i] = this.make(this.columns[i][0]);
-      this.next[i] = this.make(this.columns[i][1]);
+      this.queue.forEach((q, k) => (q[i] = this.make(this.columns[i][k + 1])));
       this.arriving[i] = -i * 0.25;
     }
     this.update(0);
@@ -122,8 +136,8 @@ export class JarsView {
     if (!model) return;
     this.tipping.push({ model, age: 0 });
     this.columns[column].shift();
-    this.front[column] = this.next[column];
-    this.next[column] = this.make(this.columns[column][1]);
+    this.front[column] = this.queue[0][column];
+    this.queue.forEach((q, k) => (q[column] = this.queue[k + 1]?.[column] ?? this.make(this.columns[column][k + 1])));
     this.arriving[column] = 0;
   }
 
@@ -142,19 +156,26 @@ export class JarsView {
         const live = this.useful[i] ? this.help : 0;
         const hop = live * Math.max(0, Math.sin(this.time / 260 - i * 0.7)) ** 3 * 0.16;
         const press = this.held === i ? 0.93 : 1;
-        front.root.position.set(JAR_X[i] + (1 - ease) * NEXT.dx, hop + (1 - ease) * NEXT.y, JAR_Z + (1 - ease) * NEXT.dz);
-        front.root.scale.set((NEXT.scale + (1 - NEXT.scale) * ease) * (2 - press), (NEXT.scale + (1 - NEXT.scale) * ease) * press, (NEXT.scale + (1 - NEXT.scale) * ease) * (2 - press));
+        const from = QUEUE[0];
+        const size = this.size * (from.scale + (1 - from.scale) * ease);
+        front.root.position.set(JAR_X[i] + (1 - ease) * from.dx, hop + (1 - ease) * 0.5, JAR_Z + (1 - ease) * from.dz);
+        front.root.scale.set(size * (2 - press), size * press, size * (2 - press));
+        this.label(front, from.label + (LABEL - from.label) * ease);
         front.ring.visible = t === 1;
         front.ring.material.opacity = live * (0.45 + 0.4 * Math.sin(this.time / 260 - i * 0.7));
         this.buzz(front, i);
       }
-      const next = this.next[i];
-      if (next) {
-        next.root.position.set(JAR_X[i] + NEXT.dx, 0.02, JAR_Z + NEXT.dz);
-        next.root.scale.setScalar(NEXT.scale * Math.max(0.01, t));
-        next.ring.visible = false;
-        this.buzz(next, i + 3);
-      }
+      QUEUE.forEach((place, k) => {
+        const jar = this.queue[k][i];
+        if (!jar) return;
+        // Each jar slides up from the place behind it; the last one grows out of nothing.
+        const from = QUEUE[k + 1] ?? { ...place, scale: 0.01, label: 0.02 };
+        jar.root.position.set(JAR_X[i] + from.dx + (place.dx - from.dx) * t, 0.02, JAR_Z + from.dz + (place.dz - from.dz) * t);
+        jar.root.scale.setScalar(this.size * (from.scale + (place.scale - from.scale) * t));
+        this.label(jar, from.label + (place.label - from.label) * t);
+        jar.ring.visible = false;
+        this.buzz(jar, i + 3 * (k + 1));
+      });
     }
     for (const tip of this.tipping) {
       tip.age += dtMs;
@@ -165,7 +186,7 @@ export class JarsView {
       root.rotation.z = -fall * 1.5;
       root.position.x += (dtMs / 1000) * fall * 1.4;
       root.position.y = fall * 0.8 + Math.sin(fall * Math.PI) * 0.35;
-      root.scale.setScalar(Math.max(0.01, 1 - fade));
+      root.scale.setScalar(this.size * Math.max(0.01, 1 - fade));
       const lid = root.children[0];
       lid.position.set(-fall * 0.5, 2.12 + fall * 1.5, 0);
       lid.rotation.z = fall * 2.5;
@@ -176,6 +197,12 @@ export class JarsView {
       this.discard(tip.model);
       return false;
     });
+  }
+
+  /** Gives the label this width, whatever size the jar has. */
+  private label(jar: JarModel, width: number): void {
+    const w = (width * this.size) / jar.root.scale.y;
+    jar.tag.scale.set(w, w / 2, 1);
   }
 
   private buzz(model: JarModel, seed: number): void {
@@ -240,7 +267,7 @@ export class JarsView {
 
     const tagMap = countTexture(jar.color, jar.count);
     const tag = new Sprite(new SpriteMaterial({ map: tagMap, depthTest: false }));
-    tag.scale.set(1.9, 0.95, 1);
+    tag.scale.set(LABEL, LABEL / 2, 1);
     tag.position.set(0, 0.35, 1.05);
     tag.renderOrder = 12;
 

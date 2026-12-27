@@ -1,13 +1,13 @@
 import { expect, test } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
-import { ITEMS } from '../src/game/catalog.ts';
+import { BOXED, ITEMS } from '../src/game/catalog.ts';
 import { BOX_PRICE, coinsFor, NOTHING, openBox, SLOTS, wear } from '../src/game/wardrobe.ts';
 import type { Closet } from '../src/game/wardrobe.ts';
 
-const rich = (coins = 100_000): Closet => ({ coins, owned: [], worn: NOTHING });
+const rich = (coins = 100_000): Closet => ({ coins, owned: [], worn: NOTHING, looks: [] });
 
 test('there are 100 hats, collars, outfits and pairs of shoes, each with a model and a picture', () => {
-  for (const slot of SLOTS) expect(ITEMS.filter((i) => i.slot === slot).length).toBe(100);
+  for (const slot of SLOTS) expect(BOXED.filter((i) => i.slot === slot).length).toBe(100);
   expect(new Set(ITEMS.map((i) => i.name)).size).toBe(ITEMS.length);
   for (const { id } of ITEMS) expect(existsSync(`public/models/wear/${id}.bin`), id).toBe(true);
   for (const { accents } of ITEMS) for (const color of accents) expect(color).toMatch(/^#[0-9a-f]{6}$/);
@@ -84,7 +84,7 @@ test('things that are not owned cannot be worn', () => {
 
 test('within a rarity every item has the same chance, in no fixed order', () => {
   for (const [start, share, kind] of [[0, 0.62, 'common'], [0.62, 0.28, 'rare'], [0.9, 0.1, 'golden']] as const) {
-    const all = ITEMS.filter((i) => i.rarity === kind);
+    const all = BOXED.filter((i) => i.rarity === kind);
     const found = all.map((_, i) => {
       const rolls = [start + share / 2, (i + 0.5) / all.length];
       return openBox(rich(), () => rolls.shift()!)!.item.id;
@@ -103,4 +103,11 @@ function shapeOf(id: string): string {
 
 test('no two items share a model: nothing is only a new color', () => {
   expect(new Set(ITEMS.map((i) => shapeOf(i.id))).size).toBe(ITEMS.length);
+});
+
+test('the present never comes out of a gift box, and is not needed to find everything', () => {
+  expect(ITEMS.filter((i) => i.gift).map((i) => i.id)).toEqual(['col_kaitlyn']);
+  for (let r = 0; r < 1; r += 0.001) expect(openBox(rich(), () => r)!.item.gift).toBe(false);
+  expect(openBox({ ...rich(), owned: BOXED.map((i) => i.id) })).toBeNull();
+  expect(openBox({ ...rich(), owned: ITEMS.filter((i) => i.id !== 'hat_party').map((i) => i.id) })).not.toBeNull();
 });

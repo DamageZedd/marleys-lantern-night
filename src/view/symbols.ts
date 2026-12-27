@@ -38,7 +38,14 @@ const SHAPES: Draw[] = [
     g.arc(0, 0, 0.88, 0.35, Math.PI * 2 - 0.35 - 0.6);
     g.quadraticCurveTo(-0.45, -0.1, 0.82, 0.3);
   },
-  (g) => g.arc(0, 0, 0.7, 0, Math.PI * 2),
+  // diamond
+  (g) => {
+    g.moveTo(0, -0.95);
+    g.lineTo(0.72, 0);
+    g.lineTo(0, 0.95);
+    g.lineTo(-0.72, 0);
+    g.closePath();
+  },
 ];
 
 function canvas(size: number, height = size): CanvasRenderingContext2D {

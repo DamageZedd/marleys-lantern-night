@@ -2,23 +2,37 @@
 
 A cozy one-tap puzzle game for Android. Marley the cat knocks over jars of fireflies, and they light up the village of Firefly Hollow.
 
+<p align="center">
+  <img src="docs/pictures/play.webp" width="230" alt="Marley knocks over jars and the village lights up">
+  <img src="docs/pictures/level.webp" width="230" alt="A snowy village with 83 lanterns">
+  <img src="docs/pictures/looks.webp" width="230" alt="Marley in the wardrobe, wearing an elf suit">
+  <img src="docs/pictures/photo.webp" width="230" alt="A photo card of Marley">
+</p>
+
+## Get the game
+
+**[Download for Android](https://github.com/DamageZedd/marleys-lantern-night/releases/latest/download/Marleys-Lantern-Night-1.0.apk)**, or scan this with the phone's camera:
+
+<img src="docs/pictures/qr.png" width="180" alt="QR code that downloads the game">
+
+Open the downloaded `.apk` file on the phone. Android asks once to allow installing apps from the browser. There are no ads and nothing to buy. A new version installs over the old one and keeps your progress.
+
 ## How to play
 
 - Tap one of the three front jars. Its fireflies light lanterns of their own color that are linked by a wire to a light already on.
 - Tap a lantern to see which lanterns it is linked to.
+- The two small jars beside each big one come next, the larger one first. Tapping in a fixed pattern does not win, so plan ahead.
 - Hold a jar to see where its fireflies would go. Letting go after a hold does not use a turn.
 - Fireflies with nowhere to go wait on one of three branches. New light can free them and start a chain.
 - When the branches are full, the next group sits on Marley's tail. One more group after that, and the town goes dark.
-- Levels never end. Each one is a new village with one more house than the last, up to 60, and they get harder.
+- Levels never end. Each one is a new village with one more house than the last, up to 80, on a bigger and bigger table, with up to 130 lanterns in six colors.
 - Pinch to zoom in on the village. Drag to look around, and tap Whole map to go back. The season changes every five levels.
 - Paws: 1 for finishing, 2 for never using the tail, 3 for never having more than two groups waiting.
-
 - Light starts at the golden lantern in the middle and spreads outward. Shining lanterns can be lit next.
 - Winning earns coins. A gift box costs 30 and holds a random hat, collar, outfit or pair of shoes for Marley, out of 400. Doubles sell for 15.
-
-## Install
-
-Download the `.apk` file from the newest release on an Android phone and open it. Android asks once to allow installing apps from the browser.
+- Clothes that belong together make a look. There are 19, and finishing one pays 30 coins.
+- Take Marley's photo in the wardrobe, then save it or share it.
+- The backup code in the menu moves your progress to another phone. Delete everything, also in the menu, starts over from nothing after asking twice.
 
 ## Commands
 
@@ -27,7 +41,7 @@ Download the `.apk` file from the newest release on an Android phone and open it
 | `npm run dev` | Play in a browser at http://localhost:5173 |
 | `npm test` | Run all tests |
 | `npm run build` | Type check and build |
-| `node tools/find-levels.ts` | Find a fair town for each of the first 600 levels again, after changing villages, levels or rules (several minutes) |
+| `node tools/find-levels.ts` | Find a fair town for each of the first 300 levels again, after changing villages, levels or rules (several minutes) |
 | `python tools/pack.py <names>` | Pack finished models from `C:\ModelLab` into `public/models` |
 
 ## Build the Android app
@@ -37,9 +51,9 @@ Java is in `D:\Android\jdk`. The Android tools and a working copy of the project
     npx tsc; npx vite build --outDir C:/AndroidBuild/dist --emptyOutDir
     robocopy C:\AndroidBuild\dist C:\AndroidBuild\project\android\app\src\main\assets\public /MIR
     $env:JAVA_HOME='D:\Android\jdk'; $env:ANDROID_HOME='C:\AndroidBuild\sdk'; $env:GRADLE_USER_HOME='C:\AndroidBuild\gradle'
-    cd C:\AndroidBuild\project\android; .\gradlew.bat assembleDebug
+    cd C:\AndroidBuild\project\android; .\gradlew.bat assembleRelease
 
-The app is written to `app\build\outputs\apk\debug\app-debug.apk`. If you change anything in this folder's `android` directory, copy it to the working copy too.
+The app is written to `app\build\outputs\apk\release\app-release.apk`. It is signed with the key in `.android\debug.keystore` in your user folder, or the one named by `MARLEY_KEYSTORE`. Updates only install when the key stays the same, so keep a copy of it. If you change anything in this folder's `android` directory, copy it to the working copy too.
 
 ## Where things are
 

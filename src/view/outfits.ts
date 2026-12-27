@@ -5,13 +5,14 @@ import type { Item, Pattern, Slot } from '../game/catalog.ts';
 import { SLOTS } from '../game/wardrobe.ts';
 import type { Worn } from '../game/wardrobe.ts';
 import { Fur } from './fur.ts';
+import { layOver } from './layer.ts';
 import type { Actor } from './models.ts';
 
 const PATTERNS: Pattern[] = ['plain', 'stripes', 'dots', 'plaid', 'hearts', 'stars', 'zigzag', 'leopard', 'flowers', 'checks', 'rainbow', 'galaxy'];
 /** Lays the pattern flat around each kind of clothing. The model faces +z, and y points up. */
 const FLAT: Record<Slot, string> = {
   hat: 'vec2(atan(vRest.x, vRest.z - 0.64) * 0.17, vRest.y)',
-  collar: 'vec2(atan(vRest.x, (vRest.y - 1.045) * 0.72 - (vRest.z - 0.55) * 0.70) * 0.29, (vRest.z - 0.55) * 0.72 + (vRest.y - 1.045) * 0.70)',
+  collar: 'vec2(atan(vRest.x, (vRest.y - 1.005) * 0.50 - (vRest.z - 0.52) * 0.87) * 0.29, (vRest.z - 0.52) * 0.50 + (vRest.y - 1.005) * 0.87)',
   outfit: 'vec2(atan(vRest.x, vRest.y - 0.84) * 0.27, vRest.z)',
   shoes: 'vec2(abs(vRest.x) - 0.15, vRest.y - fract(vRest.z * 0.0) - vRest.z * 0.75)',
 };
@@ -71,10 +72,13 @@ const PATTERN_CODE = `
 const KINDS = ['W_cloth', 'W_shine', 'W_gold', 'W_glow'];
 
 /** Reads the packed format written by tools/models/pack.py: one geometry with a group for each kind of surface. */
-async function readWear(name: string, boneIndex: (name: string) => number): Promise<{ geometry: BufferGeometry; kinds: string[] }> {
+async function readWear(name: string, boneIndex: (name: string) => number): Promise<Wear> {
   const response = await fetch(`models/wear/${name}.bin`);
   if (!response.ok) throw new Error(`Could not load ${name}`);
-  const data = await response.arrayBuffer();
+  return unpack(await response.arrayBuffer(), boneIndex);
+}
+
+export function unpack(data: ArrayBuffer, boneIndex: (name: string) => number): Wear {
   const [points, corners, groups, bones] = new Uint32Array(data, 0, 4);
   const box = new Float32Array(data, 16, 6);
   let at = 40;
@@ -147,6 +151,13 @@ interface Wear {
   kinds: string[];
 }
 
+/** A copy of the collar, fitted over this outfit. */
+function laid({ geometry, kinds }: Wear, outfit: Wear): Wear {
+  const copy = geometry.clone();
+  copy.setAttribute('position', new BufferAttribute(layOver(geometry.attributes.position.array as Float32Array, outfit.geometry.attributes.position.array), 3));
+  return { geometry: copy, kinds };
+}
+
 const isSkinned = (o: Object3D): o is SkinnedMesh => o instanceof SkinnedMesh;
 
 /** Puts clothes on Marley. Models are fetched the first time they are worn. */
@@ -154,7 +165,7 @@ export class Dresser {
   readonly fur: Fur;
   private marley: Actor;
   private shapes = new Map<string, Promise<Wear>>();
-  private on = new Map<Slot, { id: string; mesh: SkinnedMesh }>();
+  private on = new Map<Slot, { id: string; over: string | undefined; mesh: SkinnedMesh }>();
   private wish = 0;
   private body: SkinnedMesh;
 
@@ -171,19 +182,24 @@ export class Dresser {
     const parts = await Promise.all(items.map((item) => this.shape(item.id).catch(() => null)));
     if (wish !== this.wish) return;
     let changed = false;
+    const outfitAt = items.findIndex((i) => i.slot === 'outfit');
+    const outfit = parts[outfitAt] ?? null;
     for (const slot of SLOTS) {
       const now = this.on.get(slot);
       const at = items.findIndex((i) => i.slot === slot);
       const item = items[at];
       const model = item ? parts[at] : null;
-      if (now?.id === item?.id && (model || !item)) continue;
+      // A collar lies on top of the outfit, so it is fitted again when the outfit changes.
+      const over = slot === 'collar' && outfit ? items[outfitAt].id : undefined;
+      if (now?.id === item?.id && now?.over === over && (model || !item)) continue;
       changed = true;
       if (now) {
         now.mesh.removeFromParent();
+        if (now.over) now.mesh.geometry.dispose();
         for (const look of now.mesh.material as MeshStandardMaterial[]) look.dispose();
       }
       this.on.delete(slot);
-      if (item && model) this.on.set(slot, { id: item.id, mesh: this.fit(model, item) });
+      if (item && model) this.on.set(slot, { id: item.id, over, mesh: this.fit(over ? laid(model, outfit!) : model, item) });
     }
     if (changed) this.fur.cover([...this.on].map(([slot, { mesh }]) => ({ points: mesh.geometry.attributes.position.array, tight: slot === 'outfit' || slot === 'shoes' })));
   }

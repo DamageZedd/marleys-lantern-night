@@ -5,8 +5,8 @@ import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { search } from '../src/game/levels.ts';
 
-const COUNT = 600;
-const WORKERS = 12;
+const COUNT = 300;
+const WORKERS = 10;
 const [, file, part] = process.argv;
 if (part !== undefined) {
   for (let n = Number(part) + 1; n <= COUNT; n += WORKERS) console.log(JSON.stringify([n, ...search(n)]));

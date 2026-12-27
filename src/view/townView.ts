@@ -28,6 +28,7 @@ import { rng } from '../game/random.ts';
 import { reachable } from '../game/rules.ts';
 import type { Season } from '../game/village.ts';
 import { copy } from './models.ts';
+import { boardSize } from './growth.ts';
 import type { Models } from './models.ts';
 import { ground, streamPoints, toTexture, wood } from './paint.ts';
 import { glowTexture, HEX, ringTexture, startTexture, symbolTexture } from './symbols.ts';
@@ -120,7 +121,7 @@ export class TownView {
   show(level: Level): void {
     this.dispose();
     this.level = level;
-    this.scale = REACH / (level.village.half * Math.SQRT2 * 1.06);
+    this.scale = (REACH * boardSize(level.number)) / (level.village.half * Math.SQRT2 * 1.06);
     this.root.scale.setScalar(this.scale);
     // As big as the space between the lanterns allows.
     this.orbScale = Math.max(0.85, Math.min(0.95 / this.scale, closest(level) * 1.45));
@@ -373,7 +374,7 @@ export class TownView {
     soil.receiveShadow = true;
     const frame = new MeshStandardMaterial({ map: WOOD(), roughness: 0.48 });
     this.built.add(grass, soil);
-    // The tray keeps its size on the table, however large the village on it is.
+    // The tray looks equally thick, however large the village on it is.
     const real = 1 / this.scale;
     for (const [height, wide, y] of [[0.3, 0.38, 0.15], [0.24, 0.26, 0.4], [0.12, 0.14, 0.57]] as const) {
       const step = new Mesh(new RoundedBoxGeometry(size + wide * real, height * real, size + wide * real, 4, 0.045 * real), frame);
@@ -529,7 +530,7 @@ export class TownView {
     this.halos = new InstancedMesh(new PlaneGeometry(1, 1), new MeshBasicMaterial(light), n);
     this.glows.renderOrder = 6;
     this.halos.renderOrder = 2;
-    this.marks = [0, 1, 2, 3, 4].map((color) => {
+    this.marks = HEX.map((_, color) => {
       const own = spots.filter((s) => s.color === color).map((s) => s.id);
       const mesh = new InstancedMesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({ map: symbolTexture(color), transparent: true, depthWrite: false }), Math.max(1, own.length));
       mesh.count = own.length;

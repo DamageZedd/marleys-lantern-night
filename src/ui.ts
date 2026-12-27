@@ -31,6 +31,14 @@ export function menuLevels(open: number): number[] {
 }
 
 interface Actions {
+  /** The player's own backup code. */
+  code(): string;
+  /** Looks at a backup code. Returns what is in it, or null when it is not right. */
+  checkCode(code: string): string | null;
+  useCode(code: string): void;
+  /** What would be lost, in words. */
+  belongings(): string;
+  eraseAll(): void;
   /** Opens the wardrobe, or a gift box right away. */
   wardrobe(openBox: boolean): void;
   home(): void;
@@ -57,6 +65,29 @@ export class Ui {
       this.openMenu(false);
       actions.home();
     };
+    find('to-backup').onclick = () => {
+      this.openMenu(false);
+      this.openBackup(true);
+    };
+    find('to-wipe').onclick = () => {
+      this.openMenu(false);
+      this.openWipe(1);
+    };
+    find('wipe-no').onclick = find('wipe-stop').onclick = () => this.openWipe(0);
+    find('have-code').onclick = () => this.openBackup(true);
+    find('backup-close').onclick = () => this.openBackup(false);
+    find('copy').onclick = () => void this.copyCode();
+    const paste = find<HTMLTextAreaElement>('paste');
+    paste.oninput = () => {
+      const inside = actions.checkCode(paste.value);
+      find<HTMLButtonElement>('use-code').disabled = inside === null;
+      find('code-says').textContent = !paste.value.trim() ? '' : inside === null ? 'This code is not complete.' : `${inside}. This replaces the game on this phone.`;
+    };
+    find('use-code').onclick = () => {
+      const code = paste.value;
+      this.openBackup(false);
+      actions.useCode(code);
+    };
     find('wardrobe-open').onclick = () => actions.wardrobe(false);
     find('new-game').onclick = () => this.askNewGame(true);
     find('sure-no').onclick = () => this.askNewGame(false);
@@ -69,6 +100,84 @@ export class Ui {
     find<HTMLInputElement>('music').oninput = (e) => actions.change({ music: Number((e.target as HTMLInputElement).value) / 100 });
     find<HTMLInputElement>('calm').onchange = (e) => actions.change({ reducedMotion: (e.target as HTMLInputElement).checked });
     find<HTMLInputElement>('symbols').onchange = (e) => actions.change({ strongSymbols: (e.target as HTMLInputElement).checked });
+  }
+
+  get wipeOpen(): boolean {
+    return !find('wipe').hidden || !find('wipe-sure').hidden;
+  }
+
+  /** Asks twice before everything is deleted. Step 0 closes the question. */
+  openWipe(step: 0 | 1 | 2): void {
+    find('wipe').hidden = step !== 1;
+    find('wipe-sure').hidden = step !== 2;
+    find('shade').classList.toggle('deep', step > 0);
+    find('shade').hidden = step === 0;
+    // A quick double tap must never get through both questions.
+    find('wipe-yes').onclick = afterPause(500, () => this.openWipe(2));
+    if (step !== 2) {
+      find('wipe-really').onclick = null;
+      return;
+    }
+    find('wipe-list').textContent = `You would lose ${this.actions.belongings()}.`;
+    find('wipe-really').onclick = afterPause(1000, () => {
+      this.openWipe(0);
+      this.actions.eraseAll();
+    });
+  }
+
+  get backupOpen(): boolean {
+    return !find('backup').hidden;
+  }
+
+  openBackup(open: boolean): void {
+    find('backup').hidden = !open;
+    const atHome = !find('splash').hidden;
+    if (atHome) find('home').hidden = open;
+    find('shade').classList.toggle('deep', open);
+    find('shade').hidden = !open;
+    if (!open) return;
+    // Someone who just installed the game has nothing to save yet.
+    find('my-code').hidden = atHome;
+    find<HTMLTextAreaElement>('code').value = this.actions.code();
+    find<HTMLTextAreaElement>('paste').value = '';
+    find('code-says').textContent = '';
+    find('copy').textContent = 'Copy my code';
+    find<HTMLButtonElement>('use-code').disabled = true;
+  }
+
+  private async copyCode(): Promise<void> {
+    const box = find<HTMLTextAreaElement>('code');
+    try {
+      await navigator.clipboard.writeText(box.value);
+      find('copy').textContent = 'Copied!';
+    } catch {
+      // Not allowed here: mark the text, so it can be copied by hand.
+      box.select();
+      find('copy').textContent = 'Hold the code to copy it';
+    }
+  }
+
+  /** Shows the present instead of the main menu. */
+  present(open: boolean): void {
+    find('load').hidden = true;
+    find('loading').hidden = true;
+    this.leaveHome();
+    find('present').hidden = !open;
+    find('unwrap').hidden = false;
+    find('note').hidden = true;
+  }
+
+  onUnwrap(action: () => void): void {
+    find('unwrap').onclick = () => {
+      find('unwrap').hidden = true;
+      action();
+    };
+  }
+
+  /** The note from the present. */
+  note(done: () => void): void {
+    find('note').hidden = false;
+    find('thanks').onclick = done;
   }
 
   get menuOpen(): boolean {
@@ -89,6 +198,7 @@ export class Ui {
     find('home').hidden = false;
     // A brand-new player has nothing to continue or to start over.
     find('new-game').hidden = level === 1;
+    find('have-code').hidden = level !== 1;
     const play = find('play');
     play.innerHTML = level === 1 ? 'Play' : `Continue<small>Level ${level}</small>`;
     play.onclick = () => {
@@ -235,7 +345,7 @@ export class Ui {
     this.tip('');
     this.hand(null);
     find('chain').classList.remove('show');
-    for (const id of ['win', 'lose', 'shade', 'menu']) find(id).hidden = true;
+    for (const id of ['win', 'lose', 'shade', 'menu', 'backup', 'wipe', 'wipe-sure']) find(id).hidden = true;
     find('shade').onclick = null;
     if (find('splash').hidden) find('top').hidden = false;
   }

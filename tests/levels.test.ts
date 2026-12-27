@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { level, onScreen, preview, shape, targets } from '../src/game/levels.ts';
-import { carefulPick, randomPick, solve, winRate } from '../src/game/players.ts';
+import { carefulPick, patternWins, randomPick, solve, winRate } from '../src/game/players.ts';
 import { newGame, paws, tap } from '../src/game/rules.ts';
 import { makeVillage } from '../src/game/village.ts';
 
@@ -29,8 +29,9 @@ test('levels grow: more colors, more lanterns, bigger towns', () => {
     expect(b.cells).toBeGreaterThanOrEqual(a.cells);
   }
   expect(shape(1).colors).toBe(1);
-  expect(shape(3).colors).toBe(3);
-  expect(shape(10).colors).toBe(5);
+  expect(shape(3).colors).toBe(4);
+  expect(shape(4).colors).toBe(5);
+  expect(shape(6).colors).toBe(6);
 });
 
 test('every level adds a house and the map keeps growing', () => {
@@ -69,11 +70,22 @@ test.each([
   expect(winRate(town, columns, randomPick, 400, 11)).toBeLessThanOrEqual(most);
 });
 
-test('measured difficulty really rises as levels go by', () => {
+test('no level after the first two can be beaten by tapping in a fixed pattern', () => {
+  const easy: string[] = [];
+  for (let n = 3; n <= 340; n++) {
+    const { town, columns } = level(n);
+    const wins = patternWins(town, columns);
+    if (wins.length > 0) easy.push(`level ${n}: ${wins.join(', ')}`);
+  }
+  expect(easy).toEqual([]);
+}, 60_000);
+
+test('guessing stops working early and never works again', () => {
   const band = (from: number): number =>
     [0, 1, 2, 3].reduce((sum, i) => sum + winRate(level(from + i).town, level(from + i).columns, randomPick, 200, 5), 0) / 4;
-  const rates = [1, 8, 14, 24, 60].map(band);
-  for (let i = 1; i < rates.length; i++) expect(rates[i], `bands ${rates.map((r) => r.toFixed(2)).join(' ')}`).toBeLessThan(rates[i - 1]);
+  const [first, ...later] = [1, 8, 14, 24, 60, 120, 290].map(band);
+  expect(first).toBeGreaterThan(0.45);
+  for (const rate of later) expect(rate, later.map((r) => r.toFixed(2)).join(' ')).toBeLessThanOrEqual(0.15);
 }, 60_000);
 
 test('the first level cannot be lost, and every tap lights something', () => {
@@ -139,16 +151,23 @@ describe.each([1, 2, 3, 4, 5, 7, 9, 12, 15, 18, 22, 27, 35, 50, 90, 200])('level
   });
 });
 
+test('levels past the prepared list differ from the ones they come from', () => {
+  const [a, b, c] = [level(101), level(301), level(501)];
+  expect(a.town.spots.map((s) => s.color)).not.toEqual(b.town.spots.map((s) => s.color));
+  expect(b.columns).not.toEqual(c.columns);
+  expect([b.number, b.town.spots.length]).toEqual([301, a.town.spots.length]);
+});
+
 test('a level is ready at once, however far the player gets', () => {
   // Phones are several times slower than the computer that runs this.
-  for (const n of [30, 299, 600, 601, 5000]) {
+  for (const n of [30, 299, 300, 301, 5000]) {
     const start = performance.now();
     level(n);
     expect(performance.now() - start, `level ${n}`).toBeLessThan(400);
   }
 });
 
-test.each([601, 777, 5000])('level %i, past the prepared list, is still fair', (n) => {
+test.each([301, 502, 5000])('level %i, past the prepared list, is still fair', (n) => {
   const { town, columns } = level(n);
   expect(solve(town, columns, 2, 40_000)).not.toBeNull();
   expect(winRate(town, columns, carefulPick, 200, 3)).toBeGreaterThanOrEqual(0.4);

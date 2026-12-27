@@ -24,6 +24,8 @@ export interface Focus {
   distance: number;
   yaw: number;
   lower: number;
+  /** Stay where the finger turned it, instead of drifting back. */
+  hold?: boolean;
 }
 
 export type Hit = { column: number } | 'marley' | 'kaitlyn' | 'town' | null;
@@ -180,6 +182,10 @@ export class Stage {
     this.setZoom(WHOLE);
   }
 
+  get focused(): boolean {
+    return this.focus !== null;
+  }
+
   /** Moves in on something, or back to the whole table with null. A finger then turns the view around it. */
   setFocus(focus: Focus | null): void {
     if (focus && !this.focus) {
@@ -204,6 +210,18 @@ export class Stage {
   toScreen(point: Vector3): { x: number; y: number } {
     const p = point.clone().project(this.camera);
     return { x: ((p.x + 1) / 2) * window.innerWidth, y: ((1 - p.y) / 2) * window.innerHeight };
+  }
+
+  /** Paints a color behind everything, or the usual darkness with null. */
+  setSky(color: string | null): void {
+    this.scene.background = new Color(color ?? '#17121f');
+  }
+
+  /** Draws the scene now and hands it over. It must be used before the next frame. */
+  picture(): { canvas: HTMLCanvasElement; ratio: number } {
+    this.renderer.shadowMap.needsUpdate = true;
+    this.renderer.render(this.scene, this.camera);
+    return { canvas: this.canvas, ratio: this.canvas.width / window.innerWidth };
   }
 
   start(frame: (dtMs: number) => void): void {
@@ -355,7 +373,7 @@ export class Stage {
       near.distance += (focus.distance - near.distance) * ease;
       near.yaw += (focus.yaw - near.yaw) * ease;
       near.lower += (focus.lower - near.lower) * ease;
-      if (![...this.pointers.values()].some((p) => p.dragged)) near.spin *= Math.exp(-dt / 1600);
+      if (!focus.hold && ![...this.pointers.values()].some((p) => p.dragged)) near.spin *= Math.exp(-dt / 1600);
     }
     const s = near.share * near.share * (3 - 2 * near.share);
     const yaw = near.yaw + near.spin;

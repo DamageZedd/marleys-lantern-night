@@ -1,5 +1,6 @@
-import { AdditiveBlending, BoxGeometry, CanvasTexture, Color, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, PointLight, RepeatWrapping, SRGBColorSpace } from 'three';
+import { AdditiveBlending, BoxGeometry, CanvasTexture, Color, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, PointLight, RepeatWrapping, SRGBColorSpace } from 'three';
 import type { Object3D, Scene } from 'three';
+import { TABLE_BACK } from './growth.ts';
 import { canvas, toTexture, wood } from './paint.ts';
 import { glowTexture } from './symbols.ts';
 
@@ -118,16 +119,19 @@ function skyline(): CanvasTexture {
 const ROUGH: Record<string, number> = { cloth: 0.92, shine: 0.38, gold: 0.3 };
 
 /** Kaitlyn and Marley's apartment in the evening. The furniture is one model; the walls, floor and view are painted here. */
-export function room(scene: Scene, furniture: Object3D): void {
+export function room(scene: Scene, furniture: Object3D): (size: number) => void {
+  const home = new Group();
+  scene.add(home);
   const table = new Mesh(new BoxGeometry(30, 0.6, 22.2), new MeshStandardMaterial({ map: toTexture(wood('#b06a3a', '#4c2611', 7, 21)), roughness: 0.42 }));
   table.position.set(0, -0.3, 5.6);
   table.receiveShadow = true;
   scene.add(table);
 
-  const planks = toTexture(wood('#8a5a3a', '#4a2a18', 9, 5), 3);
+  // Cool planks, so the warm table stands out from the floor.
+  const planks = toTexture(wood('#6c7a9c', '#38425e', 9, 5), 3);
   const floor = new Mesh(new PlaneGeometry(52.4, 51).rotateX(-Math.PI / 2), new MeshStandardMaterial({ map: planks, roughness: 0.7 }));
   floor.position.set(0, FLOOR, 8);
-  scene.add(floor);
+  home.add(floor);
 
   const paper = wallpaper();
   const wall = (width: number, x: number, z: number, turn: number): void => {
@@ -136,7 +140,7 @@ export function room(scene: Scene, furniture: Object3D): void {
     const mesh = new Mesh(new PlaneGeometry(width, HEIGHT), new MeshStandardMaterial({ map, roughness: 1 }));
     mesh.position.set(x, FLOOR + HEIGHT / 2, z);
     mesh.rotation.y = turn;
-    scene.add(mesh);
+    home.add(mesh);
   };
   wall(52.4, 0, -17.05, 0);
   wall(51, -26.05, 8, Math.PI / 2);
@@ -145,7 +149,7 @@ export function room(scene: Scene, furniture: Object3D): void {
 
   const view = new Mesh(new PlaneGeometry(7.7, 10.3), new MeshBasicMaterial({ map: skyline(), color: '#cdd4ff' }));
   view.position.set(6.4, 7.3, -16.98);
-  scene.add(view);
+  home.add(view);
 
   furniture.traverse((o) => {
     if (!(o instanceof Mesh)) return;
@@ -159,17 +163,17 @@ export function room(scene: Scene, furniture: Object3D): void {
     }
     o.receiveShadow = kind === 'cloth';
   });
-  scene.add(furniture);
+  home.add(furniture);
 
   // Warm light around every lamp and candle. Only the wall lamp really lights the room; the rest is painted glow.
   const lamp = new PointLight('#ffb765', 48, 26, 1.6);
   lamp.position.set(0.62, 4.6, -14.2);
-  scene.add(lamp);
+  scene.add(lamp); // Apart from the furniture: it also lights photos, where the room is hidden.
   const glow = (x: number, y: number, z: number, size: number, color: string, strength: number): void => {
     const halo = new Mesh(new PlaneGeometry(size, size), new MeshBasicMaterial({ map: glowTexture(), color, transparent: true, opacity: strength, blending: AdditiveBlending, depthWrite: false }));
     halo.position.set(x, y, z);
     halo.onBeforeRender = (_r, _s, camera) => halo.quaternion.copy(camera.quaternion);
-    scene.add(halo);
+    home.add(halo);
   };
   glow(0.62, 4.2, -15.3, 7, '#ffb765', 0.38);
   glow(-22.6, 4.8, -3.4, 11, '#ffb765', 0.55);
@@ -186,7 +190,14 @@ export function room(scene: Scene, furniture: Object3D): void {
   points.forEach(([x, y], i) => {
     const bulb = new Mesh(new PlaneGeometry(0.26, 0.26), new MeshBasicMaterial({ map: glowTexture(), color: colors[i % 4], transparent: true, depthWrite: false }));
     bulb.position.set(x, y, -15.95);
-    scene.add(bulb);
+    home.add(bulb);
     glow(x, y, -15.9, 1.7, '#ffc978', 0.6);
   });
+
+  // The table keeps its size while the room around it changes.
+  return (size) => {
+    home.scale.setScalar(size);
+    home.position.z = TABLE_BACK * (1 - size);
+    lamp.position.set(0.62 * size, 4.6 * size, TABLE_BACK + (-14.2 - TABLE_BACK) * size);
+  };
 }

@@ -24,7 +24,7 @@ import type { Flight } from './playback.ts';
 import { countTexture, glowTexture, HEX } from './symbols.ts';
 
 /** The branches lie in a row between the village and the jars. */
-export const SLOT_X = [-3.15, 0, 3.15];
+export const SLOT_X = [-3.55, -0.4, 2.75];
 export const SLOT_Z = 6.25;
 const MAX_BUGS = 60;
 const MAX_GLOWS = 1500;
@@ -106,7 +106,7 @@ export class Fireflies {
     );
     this.glows.setColorAt(0, this.color);
     this.glows.renderOrder = 10;
-    this.bugs = [0, 1, 2, 3, 4].map((color) => {
+    this.bugs = HEX.map((_, color) => {
       const look = models.bug_far.material.clone();
       look.normalMap = null;
       look.color.copy(this.colors[color]).lerp(new Color('#ffffff'), 0.35);
@@ -311,7 +311,7 @@ export class Fireflies {
           this.sparks.push({
             position: from.clone(),
             velocity: new Vector3(Math.cos(i * 2.39996) * r, up, Math.sin(i * 2.39996) * r).multiplyScalar(4.6),
-            color: this.colors[n % 5],
+            color: this.colors[n % this.colors.length],
             size: 0.5,
             age: 0,
             life: 1300,

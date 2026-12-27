@@ -1,5 +1,5 @@
 # ---- 25 collars and necklaces
-NC, NN = Vector((0, -.55, 1.045)), Vector((0, -.72, .70)).normalized(); NV = NN.cross(Vector((1, 0, 0))); NV = NV if NV.z > 0 else -NV
+NC, NN = Vector((0, -.52, 1.005)), Vector((0, -.50, .87)).normalized(); NV = NN.cross(Vector((1, 0, 0))); NV = NV if NV.z > 0 else -NV
 def ring(up=.015, n=56, off=0, tilt=0, droop=0):  # a loop that lies on the fur around the neck; 0 is one side, the front is at 3/4 of the way
     P = []
     for a in np.linspace(0, 2 * math.pi, n, endpoint=False):

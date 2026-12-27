@@ -44,6 +44,10 @@
         <button id="to-wardrobe" class="wood" type="button">Wardrobe</button>
         <button id="to-home" class="wood" type="button">Main menu</button>
       </div>
+      <div class="pair">
+        <button id="to-backup" class="wood" type="button">Backup code</button>
+        <button id="to-wipe" class="red" type="button">Delete everything</button>
+      </div>
       <button id="close" class="green" type="button">Back to the game</button>
     </section>
     <section id="splash">
@@ -54,6 +58,7 @@
         <button id="play" class="green" type="button"></button>
         <button id="wardrobe-open" class="purple" type="button">Wardrobe <span class="coins" data-coins></span></button>
         <button id="new-game" class="wood" type="button">New Game</button>
+        <button id="have-code" class="wood" type="button">Use a backup code</button>
       </nav>
     </section>
     <section id="sure" class="card" hidden>
@@ -62,12 +67,42 @@
       <button id="sure-no" class="green" type="button">Keep playing</button>
       <button id="sure-yes" class="wood" type="button">Start at Level 1</button>
     </section>
+    <section id="wipe" class="card" role="alertdialog" aria-labelledby="wipe-title" hidden>
+      <h2 id="wipe-title">Delete everything?</h2>
+      <p>This deletes all your levels, paws, coins and every piece of Marley's clothing.</p>
+      <button id="wipe-no" class="green" type="button">Keep everything</button>
+      <button id="wipe-yes" class="red" type="button">Delete everything</button>
+    </section>
+    <section id="wipe-sure" class="card" role="alertdialog" aria-labelledby="wipe-sure-title" hidden>
+      <h2 id="wipe-sure-title">Are you really sure?</h2>
+      <p id="wipe-list"></p>
+      <p><b>This cannot be undone.</b> Only a backup code could bring it back.</p>
+      <button id="wipe-really" class="red" type="button">Yes, delete it all forever</button>
+      <button id="wipe-stop" class="green" type="button">No, keep it!</button>
+    </section>
+    <section id="backup" class="card" hidden>
+      <h2>Backup code</h2>
+      <div id="my-code">
+        <p>Keep this code somewhere safe, like a note or a message to yourself. It brings back your levels, coins and clothes on any phone.</p>
+        <textarea id="code" readonly rows="3" aria-label="Your backup code"></textarea>
+        <button id="copy" class="green" type="button">Copy my code</button>
+      </div>
+      <label for="paste">Have a code already?</label>
+      <textarea id="paste" rows="3" placeholder="Paste it here" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+      <p id="code-says" role="status"></p>
+      <div class="pair">
+        <button id="use-code" class="purple" type="button" disabled>Use it</button>
+        <button id="backup-close" class="wood" type="button">Close</button>
+      </div>
+    </section>
     <section id="wardrobe" hidden>
       <header>
         <button id="wardrobe-close" class="wood" type="button">Done</button>
         <h2 class="gold">Wardrobe</h2>
         <span class="coins" data-coins></span>
       </header>
+      <p id="says" role="status"></p>
+      <button id="to-photo" class="purple" type="button"><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M4 7.5h3.2L9 5h6l1.8 2.5H20a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 18V9A1.5 1.5 0 0 1 4 7.5z" fill="currentColor" /><circle cx="12" cy="13.2" r="4.1" fill="#7f4fd2" /><circle cx="12" cy="13.2" r="2.3" fill="currentColor" /></svg>Photo</button>
       <div id="closet">
         <div id="tabs" role="tablist"></div>
         <div id="things"></div>
@@ -86,6 +121,33 @@
         <button id="prize-again" class="purple" type="button"></button>
         <button id="prize-done" class="wood" type="button">Done</button>
       </div>
+    </section>
+    <section id="photo" hidden>
+      <div id="view"><i id="flash"></i></div>
+      <div id="styles" role="radiogroup" aria-label="Background"></div>
+      <div class="pair">
+        <button id="photo-close" class="wood" type="button">Done</button>
+        <button id="shutter" type="button" aria-label="Take the photo"></button>
+        <button id="pose" class="wood" type="button">Pose</button>
+      </div>
+    </section>
+    <section id="picture" hidden>
+      <img id="shot" alt="Your photo of Marley" />
+      <p id="picture-says" role="status"></p>
+      <button id="keep" class="green" type="button">Save photo</button>
+      <div class="pair">
+        <button id="share" class="purple" type="button">Share</button>
+        <button id="again" class="wood" type="button">Take another</button>
+      </div>
+    </section>
+    <section id="present" hidden>
+      <button id="unwrap" type="button"><b class="gold">A present<br />for you!</b><span>Tap to open it</span></button>
+      <article id="note" class="card" hidden>
+        <p>Kaitlyn, someone keeps knocking jars off the table, and I think you know him. Help Marley light up the town!</p>
+        <img src="art/paw.webp" alt="" />
+        <small>Marley got a present too: a lantern collar that no gift box has.</small>
+        <button id="thanks" class="green" type="button">Let's play!</button>
+      </article>
     </section>
     <script type="module" src="/src/main.ts"></script>
   </body>

@@ -13,7 +13,7 @@ android {
     defaultConfig {
         applicationId "com.lanternnight.marley"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 13
+        versionCode 14
         versionName "1.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
@@ -22,9 +22,20 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        // The same key as every version before, so updates install over the old game and keep its save.
+        // Keep a copy of this file: without it, nobody can make an update.
+        sameKey {
+            storeFile file(System.getenv("MARLEY_KEYSTORE") ?: "${System.getProperty('user.home')}/.android/debug.keystore")
+            storePassword "android"
+            keyAlias "androiddebugkey"
+            keyPassword "android"
+        }
+    }
     buildTypes {
         release {
-            minifyEnabled true
+            signingConfig signingConfigs.sameKey
+            minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }

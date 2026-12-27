@@ -15,6 +15,9 @@ export class Gift {
   private time = Infinity;
   private popped: (() => void) | null = null;
   private landed: (() => void) | null = null;
+  /** The box sits on the table and wiggles until someone unwraps it. */
+  private waiting = false;
+  private waited = 0;
 
   constructor(scene: Scene, at: { x: number; z: number }) {
     this.root.position.set(at.x, 0, at.z);
@@ -45,7 +48,23 @@ export class Gift {
     this.root.visible = true;
   }
 
+  /** Drops a box that waits to be opened. */
+  wrap(onLand: () => void): void {
+    this.open(onLand, () => {});
+    this.popped = null;
+    this.waiting = true;
+    this.waited = 0;
+  }
+
+  /** Opens a waiting box. */
+  unwrap(onPop: () => void): void {
+    this.waiting = false;
+    this.time = Math.max(this.time, DROP_MS + 180);
+    this.popped = onPop;
+  }
+
   hide(): void {
+    this.waiting = false;
     this.time = Infinity;
     this.root.visible = false;
     this.landed = this.popped = null;
@@ -54,6 +73,14 @@ export class Gift {
   update(dt: number): void {
     if (this.time === Infinity) return;
     this.time += Math.min(dt, 50);
+    if (this.waiting && this.time > DROP_MS + 600) {
+      this.time = DROP_MS + 600;
+      this.waited += Math.min(dt, 50);
+      const wiggle = Math.max(0, Math.sin(this.waited / 420)) ** 4;
+      this.root.position.y = wiggle * 0.12;
+      this.root.rotation.z = Math.sin(this.waited / 32) * 0.05 * wiggle;
+      return;
+    }
     const { root, lid, time } = this;
     const drop = Math.min(1, time / DROP_MS);
     root.position.y = (1 - drop * drop) * 9;

@@ -1,7 +1,7 @@
 import './style.css';
 import { App } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
-import { Vector3 } from 'three';
+import { Light, Vector3 } from 'three';
 import type { Object3D } from 'three';
 import { Music } from './audio/music.ts';
 import { Sound } from './audio/sound.ts';
@@ -11,36 +11,49 @@ import { solve } from './game/players.ts';
 import { newGame, paws, tap } from './game/rules.ts';
 import { BRANCHES, TAIL_SLOT } from './game/types.ts';
 import type { GameEvent, GameState, Group } from './game/types.ts';
-import { KEY, loadSettings, newJourney, saveSettings, withResult } from './settings.ts';
+import { eraseAll, KEY, loadSettings, newJourney, saveSettings, withResult } from './settings.ts';
 import type { Settings } from './settings.ts';
 import { Ui } from './ui.ts';
 import { BY_ID, ITEMS } from './game/catalog.ts';
 import type { Slot } from './game/catalog.ts';
-import { coinsFor, openBox, takeOff, wear } from './game/wardrobe.ts';
+import { finishLook, LOOK_REWARD, lookOf, reaction, wearLook } from './game/looks.ts';
+import { coinsFor, foundAll, openBox, takeOff, wear } from './game/wardrobe.ts';
 import type { Closet } from './game/wardrobe.ts';
+import { fromCode, toCode } from './backup.ts';
+import { PhotoUi } from './photoUi.ts';
 import { WardrobeUi } from './wardrobeUi.ts';
+import { BACKDROPS, makeCard } from './view/photo.ts';
+import type { Backdrop } from './view/photo.ts';
 import { Gift } from './view/gift.ts';
 import { Fireflies } from './view/fireflies.ts';
 import { Hint } from './view/hint.ts';
 import { JarsView } from './view/jarsView.ts';
 import { Cast, HOME } from './view/marley.ts';
+import type { Mood } from './view/marley.ts';
 import { loadModels } from './view/models.ts';
 import { Playback } from './view/playback.ts';
+import { roomSize } from './view/growth.ts';
 import { room } from './view/room.ts';
 import { Stage } from './view/stage.ts';
 import type { Focus } from './view/stage.ts';
 import { TownView } from './view/townView.ts';
 
 const DARK_MS = 1200;
+/** What Marley gets from the present. */
+const PRESENT = 'col_kaitlyn';
 const SEASON = { spring: 'Blossom Season', summer: 'Summer Evening', autumn: 'Harvest Moon', winter: 'First Snow' };
 
 /** Where the camera goes for each kind of clothing. Marley sits at HOME, turned a little toward the jars. */
-const LOOK_AT: Record<Slot | 'gift', Focus> = {
+const LOOK_AT: Record<Slot | 'looks' | 'gift' | 'photo' | 'present' | 'note', Focus> = {
   hat: { at: [HOME.x, 4.7, HOME.z + 0.9], distance: 19, yaw: -0.05, lower: 0.42 },
   collar: { at: [HOME.x, 3.3, HOME.z + 0.9], distance: 15, yaw: -0.15, lower: 0.42 },
   outfit: { at: [HOME.x, 2.5, HOME.z + 0.3], distance: 23, yaw: -0.65, lower: 0.42 },
   shoes: { at: [HOME.x, 0.8, HOME.z + 1.2], distance: 13, yaw: -0.2, lower: 0.42 },
+  looks: { at: [HOME.x, 2.9, HOME.z + 0.3], distance: 25, yaw: -0.35, lower: 0.42 },
   gift: { at: [HOME.x - 1.4, 2.2, HOME.z + 1.2], distance: 25, yaw: 0.05, lower: 0.1 },
+  photo: { at: [HOME.x, 2.75, HOME.z + 0.4], distance: 28, yaw: -0.25, lower: 0.46, hold: true },
+  present: { at: [HOME.x - 1.4, 2.4, HOME.z + 1.2], distance: 27, yaw: 0.05, lower: 0 },
+  note: { at: [HOME.x, 3.5, HOME.z + 0.8], distance: 18, yaw: -0.12, lower: 0.46 },
 };
 
 function storage(): Storage | null {
@@ -57,7 +70,7 @@ async function start(): Promise<void> {
   const [{ models, kaitlyn, marley, furniture: apartment }] = await Promise.all([loadModels(showLoading), document.fonts.load('700 40px Fredoka').catch(() => [])]);
   const stage = new Stage(document.querySelector<HTMLCanvasElement>('#game')!);
   const { scene } = stage;
-  room(scene, apartment);
+  const sizeRoom = room(scene, apartment);
   const cast = new Cast(stage, marley, kaitlyn);
   const gift = new Gift(scene, { x: HOME.x - 2.6, z: HOME.z + 2.6 });
   /** The room, Kaitlyn, Marley and the gift box. Everything added after this belongs to the game on the table. */
@@ -107,6 +120,36 @@ async function start(): Promise<void> {
     },
     wardrobe: (buy) => openWardrobe(buy),
     home: () => home(),
+    code: () => toCode(settings),
+    checkCode: (code) => {
+      const back = fromCode(code, settings);
+      if (!back) return null;
+      const { coins, owned } = back.closet;
+      return `Level ${back.level}, ${coins} coins, ${owned.length} ${owned.length === 1 ? 'thing' : 'things'} to wear`;
+    },
+    belongings: () => {
+      const { coins, owned } = settings.closet;
+      return `Level ${settings.level}, ${coins} coins and ${owned.length} ${owned.length === 1 ? 'thing' : 'things'} to wear`;
+    },
+    eraseAll: () => {
+      settings = eraseAll(settings);
+      changeCloset(settings.closet);
+      playing = false;
+      play(1);
+      ui!.tip('');
+      // Just like the very first start.
+      givePresent();
+    },
+    useCode: (code) => {
+      const back = fromCode(code, settings);
+      if (!back) return;
+      settings = back;
+      saveSettings(store, settings);
+      applySettings();
+      void cast.dresser.wear(settings.closet.worn);
+      sound.chain(4);
+      home(true);
+    },
     newGame: () => {
       settings = newJourney(settings);
       saveSettings(store, settings);
@@ -323,14 +366,94 @@ async function start(): Promise<void> {
       dressing.update(settings.closet, slot);
       stage.setFocus(LOOK_AT[slot]);
     },
-    wear: (id) => {
-      changeCloset(wear(settings.closet, id));
-      sound.chain(2);
+    wear: (id) => putOn(id),
+    dress: (look) => {
+      const closet = wearLook(settings.closet, look);
+      if (!closet) return;
+      changeCloset(closet);
+      sound.chain(3);
+      if (!celebrateLook()) feel(look.line, look.feeling);
     },
+    photo: openCamera,
     takeOff: (slot) => changeCloset(takeOff(settings.closet, slot)),
     buy: buyBox,
   });
   let opening = false;
+
+  function feel(line: string, mood: Mood): void {
+    dressing.say(line);
+    cast.ask(mood);
+    if (mood === 'pet') sound.purr();
+  }
+
+  /** Puts something on, and lets Marley say what he thinks. */
+  function putOn(id: string): void {
+    changeCloset(wear(settings.closet, id));
+    sound.chain(2);
+    const { slot } = BY_ID.get(id)!;
+    if (settings.closet.worn[slot] !== id || celebrateLook()) return;
+    const { line, feeling } = reaction(id);
+    feel(line, feeling);
+  }
+
+  /** Pays for a look that was just finished. */
+  function celebrateLook(): boolean {
+    const done = finishLook(settings.closet);
+    if (!done) return false;
+    changeCloset(done.closet);
+    dressing.say(`${done.look.name}: look complete! +${LOOK_REWARD} coins`, true);
+    cast.ask('happy');
+    sound.win();
+    music.dip(2600);
+    vibrate([20, 40, 20, 40, 60]);
+    return true;
+  }
+
+  // ---- the camera
+  const POSES: Mood[] = ['idle', 'happy', 'yawn', 'pet', 'wow'];
+  let pose = 0;
+  let backdrop = BACKDROPS[0];
+  const camera = new PhotoUi({
+    close: closeCamera,
+    backdrop: setBackdrop,
+    pose: () => {
+      pose = (pose + 1) % POSES.length;
+      cast.ask(POSES[pose]);
+    },
+    shoot: (view) => {
+      sound.clink();
+      vibrate(12);
+      const { canvas, ratio } = stage.picture();
+      return makeCard(canvas, { x: view.x * ratio, y: view.y * ratio, width: view.width * ratio, height: view.height * ratio }, backdrop, lookOf(settings.closet.worn)?.name ?? 'Marley');
+    },
+  });
+
+  const roomAway: Object3D[] = [];
+  function setBackdrop(next: Backdrop): void {
+    backdrop = next;
+    stage.setSky(next.sky);
+    for (const thing of roomAway.splice(0)) thing.visible = true;
+    if (next.sky === null) return;
+    // Only Marley and the lights stay.
+    roomAway.push(...scene.children.filter((thing) => thing.visible && thing !== cast.marley.root && !(thing instanceof Light)));
+    for (const thing of roomAway) thing.visible = false;
+  }
+
+  function openCamera(): void {
+    pose = 0;
+    cast.ask('idle');
+    dressing.say('');
+    camera.show(true);
+    setBackdrop(BACKDROPS[0]);
+    stage.setFocus(LOOK_AT.photo);
+  }
+
+  function closeCamera(): void {
+    camera.show(false);
+    setBackdrop(BACKDROPS[0]);
+    cast.ask('idle');
+    stage.setFocus(LOOK_AT[dressing.tab]);
+  }
 
   function changeCloset(closet: Closet): void {
     settings = { ...settings, closet };
@@ -356,7 +479,7 @@ async function start(): Promise<void> {
     clearTable(true);
     dressing.opening(false);
     dressing.update(settings.closet);
-    stage.setFocus(LOOK_AT[dressing.slot]);
+    stage.setFocus(LOOK_AT[dressing.tab]);
     if (state.status !== 'playing') cast.ask('idle');
     if (buy) buyBox();
   }
@@ -376,7 +499,7 @@ async function start(): Promise<void> {
     dressing.hidePrize();
     gift.hide();
     dressing.opening(false);
-    stage.setFocus(LOOK_AT[dressing.slot]);
+    stage.setFocus(LOOK_AT[dressing.tab]);
   }
 
   function buyBox(): void {
@@ -404,10 +527,9 @@ async function start(): Promise<void> {
           opening = false;
           const { item, double } = bought;
           const { closet } = settings;
-          dressing.prize(item, double, closet.coins, closet.owned.length < ITEMS.length, () => {
-            if (closet.worn[item.slot] !== item.id) changeCloset(wear(settings.closet, item.id));
-            sound.chain(3);
+          dressing.prize(item, double, closet.coins, !foundAll(closet), () => {
             closePrize();
+            if (closet.worn[item.slot] !== item.id) putOn(item.id);
             dressing.update(settings.closet, item.slot);
             stage.setFocus(LOOK_AT[item.slot]);
           }, buyBox, closePrize);
@@ -452,7 +574,12 @@ async function start(): Promise<void> {
   if (Capacitor.isNativePlatform()) {
     // The phone's back button closes the menu first, then leaves the game.
     void App.addListener('backButton', () => {
-      if (dressing.prizeOpen) closePrize();
+      if (presenting) void App.minimizeApp();
+      else if (camera.pictureOpen) camera.hidePicture();
+      else if (camera.open) closeCamera();
+      else if (ui!.wipeOpen) ui!.openWipe(0);
+      else if (ui!.backupOpen) ui!.openBackup(false);
+      else if (dressing.prizeOpen) closePrize();
       else if (dressing.open) closeWardrobe();
       else if (ui!.asking) ui!.askNewGame(false);
       else if (ui!.menuOpen) ui!.openMenu(false);
@@ -462,31 +589,83 @@ async function start(): Promise<void> {
 
   let playing = false;
   /** The main menu, with the village of the next level behind it. */
-  function home(): void {
+  function home(anew = false): void {
     playing = false;
-    if (current.number !== settings.level || taps > 0) play(settings.level);
+    if (anew || current.number !== settings.level || taps > 0) play(settings.level);
     ui!.tip('');
     ui!.welcome(settings.level, () => {
       playing = true;
       play(current.number);
     });
   }
+  let presenting = false;
+  /** The very first start: a present for Kaitlyn, with something for Marley inside. */
+  function givePresent(): void {
+    presenting = true;
+    ui!.stepAside(true);
+    ui!.present(true);
+    clearTable(true);
+    stage.setFocus(LOOK_AT.present);
+    gift.wrap(() => {
+      sound.clink();
+      vibrate(20);
+    });
+    ui!.onUnwrap(() => {
+      sound.unlock();
+      gift.unwrap(() => {
+        const { closet } = settings;
+        settings = { ...settings, seen: [...settings.seen, 'present'], closet: { ...closet, owned: [...new Set([...closet.owned, PRESENT])], worn: { ...closet.worn, collar: PRESENT } } };
+        changeCloset(settings.closet);
+        sound.win();
+        music.dip(3000);
+        vibrate([20, 40, 40]);
+        cast.ask('wow');
+        window.setTimeout(() => {
+          gift.hide();
+          stage.setFocus(LOOK_AT.note);
+          cast.ask('happy');
+          ui!.note(() => {
+            presenting = false;
+            ui!.present(false);
+            ui!.stepAside(false);
+            clearTable(false);
+            stage.setFocus(null);
+            cast.ask('idle');
+            home();
+          });
+        }, 1100);
+      });
+    });
+  }
+
   play(settings.level);
   ui.tip('');
+  let size = 1;
+  const resize = (next: number): void => {
+    size = next;
+    sizeRoom(size);
+    cast.setSize(size);
+    jars.setSize(size);
+  };
+  resize(roomSize(settings.level));
   stage.start((dt) => {
+    // Up close, for the wardrobe, photos and presents, Marley always has his full size.
+    const goal = stage.focused ? 1 : roomSize(current.number);
+    if (size !== goal) resize(Math.abs(goal - size) < 0.002 ? goal : size + (goal - size) * (1 - Math.exp(-dt / 190)));
     playback.update(dt);
     flies.showFlights(playback.flights());
     stage.setGlow(village.share);
     cast.update(dt);
     village.update(dt);
-    hint.update(dt, playing && state.status === 'playing' && playback.idle && !ui!.menuOpen && !dressing.open);
+    hint.update(dt, playing && state.status === 'playing' && playback.idle && !ui!.menuOpen && !ui!.backupOpen && !ui!.wipeOpen && !dressing.open);
     jars.setHelp(hint.shown);
     jars.update(dt);
     flies.update(dt);
     gift.update(dt);
     ui!.hand(playing && !zoomedIn && hint.shown > 0 && pointing !== null && playback.idle ? stage.toScreen(jars.top(pointing, point)) : null);
   });
-  home();
+  if (settings.seen.includes('present')) home();
+  else givePresent();
   void cast.dresser.wear(settings.closet.worn);
   let thinned = false;
   stage.onSlow = () => {

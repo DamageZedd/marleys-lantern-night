@@ -21,16 +21,20 @@ export interface Settings {
 
 export const KEY = 'marleys-lantern-night-2';
 
-export const DEFAULTS: Settings = { muted: false, music: 0.5, reducedMotion: false, strongSymbols: false, level: 1, paws: {}, closet: { coins: 0, owned: [], worn: NOTHING }, seen: [] };
+export const DEFAULTS: Settings = { muted: false, music: 0.5, reducedMotion: false, strongSymbols: false, level: 1, paws: {}, closet: { coins: 0, owned: [], worn: NOTHING, looks: [] }, seen: [] };
 
 export function loadSettings(store: Pick<Storage, 'getItem'> | null): Settings {
-  let saved: Partial<Record<keyof Settings, unknown>> = {};
   try {
-    const parsed: unknown = JSON.parse(store?.getItem(KEY) ?? 'null');
-    if (parsed && typeof parsed === 'object') saved = parsed;
+    return readSettings(JSON.parse(store?.getItem(KEY) ?? 'null'));
   } catch {
     // Storage is blocked or damaged. Start fresh.
+    return readSettings(null);
   }
+}
+
+/** Reads saved settings and drops anything that is damaged. */
+export function readSettings(parsed: unknown): Settings {
+  const saved: Partial<Record<keyof Settings, unknown>> = parsed && typeof parsed === 'object' ? parsed : {};
   const paws: Record<number, Paws> = {};
   if (saved.paws && typeof saved.paws === 'object') {
     for (const [level, value] of Object.entries(saved.paws)) {
@@ -65,6 +69,11 @@ export function withResult(settings: Settings, level: number, paws: Paws): Setti
 /** Starts the levels over. Coins and clothes stay: Marley keeps his things. */
 export function newJourney(settings: Settings): Settings {
   return { ...settings, level: 1, paws: {} };
+}
+
+/** Deletes levels, paws, coins, clothes and lessons. Only sound and display choices stay. */
+export function eraseAll({ muted, music, reducedMotion, strongSymbols }: Settings): Settings {
+  return { ...DEFAULTS, muted, music, reducedMotion, strongSymbols };
 }
 
 export function saveSettings(store: Pick<Storage, 'setItem'> | null, settings: Settings): void {

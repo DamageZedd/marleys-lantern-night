@@ -1,4 +1,5 @@
 import { Color, Euler, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, Quaternion, SphereGeometry, Vector3 } from 'three';
+import { TABLE_BACK } from './growth.ts';
 import { JAR_X, JAR_Z } from './jarsView.ts';
 import type { Actor } from './models.ts';
 import { Dresser } from './outfits.ts';
@@ -33,7 +34,7 @@ const SPLAY = -0.42;
 /** One unit of Marley's model, in the scene. A little smaller near the jars, where the camera is closest. */
 const CAT_SCALE = 3.05;
 /** Where Marley stands to swat each jar: behind it and to its left. */
-const BESIDE = JAR_X.map((x) => ({ x: Math.max(-3.75, x - 1.05), z: JAR_Z - 2.15 }));
+const BESIDE = JAR_X.map((x) => ({ x: Math.max(-3.05, x - 1.05), z: JAR_Z - 2.15 }));
 /** Fireflies sit on the last bones of the tail. */
 const PERCHES: [string, number][] = [['tail5', 0.13], ['tail4', 0.05], ['tail3', 0.02], ['tail5', 0.03], ['tail4', 0.12], ['tail3', 0.1]];
 
@@ -44,7 +45,7 @@ export class Cast {
   private rest: 'idle' | 'worried' = 'idle';
   private request: Mood | null = null;
   private time = 0;
-  private marley: Actor;
+  readonly marley: Actor;
   private route = new Route(HOME, { x: 4.7, z: 3.4 }, BESIDE, FACE_JARS);
   private weights = new Map<string, number>([['sit', 1]]);
   private yaw = FACE_JARS;
@@ -64,6 +65,7 @@ export class Cast {
   private angles = new Euler();
   private gaze = 0;
   private catBlink = 2600;
+  private size = 1;
 
   constructor(stage: Stage, marley: Actor, kaitlyn: Actor) {
     this.kaitlyn = kaitlyn;
@@ -118,6 +120,15 @@ export class Cast {
       stage.scene.add(ball);
       stage.addTarget(ball, who);
     }
+  }
+
+  /** How big Kaitlyn and Marley are next to the table. */
+  setSize(size: number): void {
+    this.size = size;
+    const { root } = this.kaitlyn;
+    root.scale.setScalar(SCALE * size);
+    root.position.x = -3 * size;
+    root.position.z = TABLE_BACK + (-6.55 - TABLE_BACK) * size;
   }
 
   ask(mood: Mood): void {
@@ -238,13 +249,17 @@ export class Cast {
     const turnBy = Math.atan2(Math.sin(heading - this.yaw), Math.cos(heading - this.yaw));
     this.yaw += turnBy * (1 - Math.exp(-dt / (moment.kind === 'rest' ? 160 : 55)));
     const near = Math.min(1, Math.max(0, (moment.position.z + 2) / 9));
-    const size = CAT_SCALE * (1 - 0.16 * near);
+    const size = CAT_SCALE * (1 - 0.16 * near) * this.size;
+    // A smaller cat steps closer to the jars, so the paw still reaches them.
+    const reach = (1 - this.size) * Math.min(1, Math.max(0, moment.position.z / (JAR_Z - 2.15)));
+    const x = moment.position.x + this.aside + reach * 1.05;
+    const z = moment.position.z + reach * 2.15;
     root.scale.setScalar(size);
     root.rotation.y = this.yaw;
     const shiver = mood === 'worried' && still ? Math.sin(time / 45) * 0.018 : 0;
     this.aside += ((mood === 'worried' && still ? -1.15 : 0) - this.aside) * (1 - Math.exp(-dt / 170));
-    root.position.set(moment.position.x + this.aside + shiver, height, moment.position.z);
-    this.contact.position.set(moment.position.x + this.aside, 0.02, moment.position.z);
+    root.position.set(x + shiver, height, z);
+    this.contact.position.set(x, 0.02, z);
     this.contact.rotation.y = this.yaw;
     this.contact.scale.setScalar(size * (1 + height * 0.12));
     this.contact.material.opacity = 1 / (1 + height * 1.4);
@@ -289,7 +304,7 @@ export class Cast {
     lean('head', glad ? Math.sin(time / 150) * 0.03 : 0, look * 0.09 + (worried ? 0.08 : 0), Math.sin(time / 2300) * 0.025);
     const down = worried || glad ? 0.02 : 0.10 + look * 0.05;
     for (const eye of ['eyeL', 'eyeR']) lean(eye, -down, 0, look * 0.12);
-    this.kaitlyn.root.position.y = -1.05 * SCALE + (mood === 'happy' ? Math.abs(Math.sin(this.elapsed / 190)) * 0.25 * Math.max(0, 1 - this.elapsed / 3000) : 0);
+    this.kaitlyn.root.position.y = this.size * (-1.05 * SCALE + (mood === 'happy' ? Math.abs(Math.sin(this.elapsed / 190)) * 0.25 * Math.max(0, 1 - this.elapsed / 3000) : 0));
   }
 }
 

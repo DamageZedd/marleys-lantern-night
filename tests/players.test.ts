@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { newGame, paws } from '../src/game/rules.ts';
 import { level } from '../src/game/levels.ts';
-import { carefulPick, randomPick, solve, winRate, randomWinRate } from '../src/game/players.ts';
+import { carefulPick, patternWins, randomPick, solve, winRate, randomWinRate } from '../src/game/players.ts';
 import { rng } from '../src/game/random.ts';
 import { B, line, play, R, sevenBlue } from './helpers.ts';
 
@@ -52,6 +52,15 @@ test('win rate runs from never to always', () => {
   expect(winRate(town, buried, randomPick, 20, 1)).toBe(0);
   expect(winRate(line([R]), [[{ color: R, count: 1 }], [], []], randomPick, 20, 1)).toBe(1);
   expect(winRate(town, columns, carefulPick, 200, 1)).toBeGreaterThan(winRate(town, columns, randomPick, 200, 1) - 0.01);
+});
+
+test('it notices when emptying one jar pile after another wins', () => {
+  const town = line([R, B, R]);
+  const jar = (color: typeof R | typeof B) => ({ color, count: 1 });
+  expect(patternWins(town, [[jar(R)], [jar(B)], [jar(R)]])).toContain('012 all');
+  const { town: hard } = sevenBlue();
+  const buried = [[...Array.from({ length: 7 }, () => jar(B)), jar(R)], [], []];
+  expect(patternWins(hard, buried)).toEqual([]);
 });
 
 test('the fast random player wins exactly as often as the plain one', () => {

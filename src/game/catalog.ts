@@ -1,4 +1,4 @@
-/** Everything Marley can wear: 400 models, each sculpted on its own. Written by tools/models/catalog.py. */
+/** Everything Marley can wear: 400 models from the gift boxes and a present, each sculpted on its own. Written by tools/models/catalog.py. */
 export type Slot = 'hat' | 'collar' | 'outfit' | 'shoes';
 export type Rarity = 'common' | 'rare' | 'golden';
 export type Pattern = 'plain' | 'stripes' | 'dots' | 'plaid' | 'hearts' | 'stars' | 'zigzag' | 'leopard' | 'flowers' | 'checks' | 'rainbow' | 'galaxy';
@@ -12,7 +12,11 @@ export interface Item {
   /** Printed on the main cloth, in the model's own color and these two. */
   pattern: Pattern;
   accents: [string, string];
+  /** A present. It never comes out of a gift box. */
+  gift: boolean;
 }
+
+const GIFTS = ['col_kaitlyn'];
 
 const LIST: [id: string, name: string, rarity: Rarity, pattern: Pattern, second: string, third: string][] = [
   ['hat_acorn', "Acorn Hat", 'common', 'plain', '#fff6ea', '#ffc53a'],
@@ -159,6 +163,7 @@ const LIST: [id: string, name: string, rarity: Rarity, pattern: Pattern, second:
   ['col_jack', "Jack o' Lantern", 'common', 'plain', '#fff6ea', '#ffc53a'],
   ['col_jar', "Firefly Jar", 'common', 'plain', '#cfeef2', '#ffe45a'],
   ['col_jingle', "Jingle Bells", 'common', 'plain', '#2f7a44', '#ffc53a'],
+  ['col_kaitlyn', "Kaitlyn's Lantern", 'golden', 'stars', '#ffe27a', '#ffb3cf'],
   ['col_key', "Key to My Heart", 'golden', 'plain', '#fff6ea', '#ffc53a'],
   ['col_ladybug', "Ladybug Charm", 'common', 'plain', '#fff6ea', '#ffc53a'],
   ['col_lantern', "Lantern Keeper", 'common', 'plain', '#ffd98a', '#e0a030'],
@@ -419,5 +424,7 @@ const LIST: [id: string, name: string, rarity: Rarity, pattern: Pattern, second:
 
 const SLOT_OF: Record<string, Slot> = { hat: 'hat', col: 'collar', out: 'outfit', shoe: 'shoes' };
 
-export const ITEMS: Item[] = LIST.map(([id, name, rarity, pattern, second, third]) => ({ id, slot: SLOT_OF[id.split('_')[0]], name, rarity, pattern, accents: [second, third] }));
+export const ITEMS: Item[] = LIST.map(([id, name, rarity, pattern, second, third]) => ({ id, slot: SLOT_OF[id.split('_')[0]], name, rarity, pattern, accents: [second, third], gift: GIFTS.includes(id) }));
+/** What the gift boxes can hold. */
+export const BOXED = ITEMS.filter((item) => !item.gift);
 export const BY_ID = new Map(ITEMS.map((item) => [item.id, item]));

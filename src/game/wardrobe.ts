@@ -1,4 +1,4 @@
-import { BY_ID, ITEMS } from './catalog.ts';
+import { BOXED, BY_ID } from './catalog.ts';
 import type { Item, Rarity, Slot } from './catalog.ts';
 import type { Paws } from '../settings.ts';
 
@@ -10,6 +10,13 @@ export interface Closet {
   coins: number;
   owned: string[];
   worn: Worn;
+  /** Looks that were already paid for. */
+  looks: string[];
+}
+
+/** True once every gift box could only hold doubles. */
+export function foundAll(closet: Closet): boolean {
+  return BOXED.every((item) => closet.owned.includes(item.id));
 }
 
 export const BOX_PRICE = 30;
@@ -33,10 +40,10 @@ export interface Opened {
 
 /** Buys one gift box. Returns null without enough coins, or when everything is found. */
 export function openBox(closet: Closet, random: () => number = Math.random): Opened | null {
-  if (closet.coins < BOX_PRICE || closet.owned.length >= ITEMS.length) return null;
+  if (closet.coins < BOX_PRICE || foundAll(closet)) return null;
   let roll = random();
   const [kind] = CHANCE.find(([, share]) => (roll -= share) < 0) ?? CHANCE[0];
-  const pool = ITEMS.filter((item) => item.rarity === kind);
+  const pool = BOXED.filter((item) => item.rarity === kind);
   const item = pool[Math.min(pool.length - 1, Math.floor(random() * pool.length))];
   const double = closet.owned.includes(item.id);
   return { item, double, closet: { ...closet, coins: closet.coins - BOX_PRICE + (double ? DOUBLE_PRICE : 0), owned: double ? closet.owned : [...closet.owned, item.id] } };
@@ -55,8 +62,8 @@ export function takeOff(closet: Closet, slot: Slot): Closet {
 
 /** Reads a saved closet and drops anything that is damaged. `level` pays players who were here before there were coins. */
 export function readCloset(saved: unknown, level: number): Closet {
-  if (!saved || typeof saved !== 'object') return { coins: saved === undefined ? Math.min(200, (level - 1) * 10) : 0, owned: [], worn: NOTHING };
-  const { coins, owned, worn } = saved as Record<string, unknown>;
+  if (!saved || typeof saved !== 'object') return { coins: saved === undefined ? Math.min(200, (level - 1) * 10) : 0, owned: [], worn: NOTHING, looks: [] };
+  const { coins, owned, worn, looks } = saved as Record<string, unknown>;
   const mine = Array.isArray(owned) ? [...new Set(owned.filter((id): id is string => typeof id === 'string' && BY_ID.has(id)))] : [];
   const on = { ...NOTHING };
   if (worn && typeof worn === 'object') {
@@ -65,5 +72,5 @@ export function readCloset(saved: unknown, level: number): Closet {
       if (typeof id === 'string' && mine.includes(id) && BY_ID.get(id)!.slot === slot) on[slot] = id;
     }
   }
-  return { coins: typeof coins === 'number' && Number.isInteger(coins) && coins > 0 ? coins : 0, owned: mine, worn: on };
+  return { coins: typeof coins === 'number' && Number.isInteger(coins) && coins > 0 ? coins : 0, owned: mine, worn: on, looks: Array.isArray(looks) ? [...new Set(looks.filter((l): l is string => typeof l === 'string'))] : [] };
 }

@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import { DEFAULTS, loadSettings, newJourney, saveSettings, withResult } from '../src/settings.ts';
+import { DEFAULTS, eraseAll, loadSettings, newJourney, saveSettings, withResult } from '../src/settings.ts';
+import type { Settings } from '../src/settings.ts';
 
 const broken = {
   getItem: () => {
@@ -52,9 +53,9 @@ test('the music volume loads back, also from saves that only knew on and off', (
 test('coins and clothes load back, and damaged ones are dropped', () => {
   const load = (closet: unknown) => loadSettings({ getItem: () => JSON.stringify({ level: 1, closet }) }).closet;
   const mine = { coins: 35, owned: ['hat_party', 'shoe_rain'], worn: { hat: 'hat_party', collar: null, outfit: null, shoes: null } };
-  expect(load(mine)).toEqual(mine);
-  expect(load({ coins: -5, owned: ['hat_party', 'nope', 'hat_party', 3], worn: { hat: 'hat_crown', shoes: 'hat_party', outfit: 9 } })).toEqual({ coins: 0, owned: ['hat_party'], worn: { hat: null, collar: null, outfit: null, shoes: null } });
-  expect(load('junk')).toEqual({ coins: 0, owned: [], worn: { hat: null, collar: null, outfit: null, shoes: null } });
+  expect(load(mine)).toEqual({ ...mine, looks: [] });
+  expect(load({ coins: -5, owned: ['hat_party', 'nope', 'hat_party', 3], worn: { hat: 'hat_crown', shoes: 'hat_party', outfit: 9 } })).toEqual({ coins: 0, owned: ['hat_party'], worn: { hat: null, collar: null, outfit: null, shoes: null }, looks: [] });
+  expect(load('junk')).toEqual({ coins: 0, owned: [], worn: { hat: null, collar: null, outfit: null, shoes: null }, looks: [] });
 });
 
 test('players who were here before coins get some for the levels they won', () => {
@@ -70,4 +71,9 @@ test('a new game starts at level 1 but keeps coins, clothes and settings', () =>
   expect(fresh.paws).toEqual({});
   expect(fresh.closet).toEqual(old.closet);
   expect(fresh.music).toBe(0.2);
+});
+
+test('deleting everything leaves nothing but the sound and display choices', () => {
+  const played: Settings = { ...DEFAULTS, muted: true, music: 0.2, strongSymbols: true, level: 30, paws: { 1: 3 }, seen: ['color', 'present'], closet: { coins: 400, owned: ['hat_party', 'col_kaitlyn'], worn: { hat: 'hat_party', collar: 'col_kaitlyn', outfit: null, shoes: null }, looks: ['sweets'] } };
+  expect(eraseAll(played)).toEqual({ ...DEFAULTS, muted: true, music: 0.2, strongSymbols: true });
 });

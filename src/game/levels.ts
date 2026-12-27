@@ -1,4 +1,4 @@
-import { carefulPick, randomWinRate, solve, winRate } from './players.ts';
+import { carefulPick, patternWins, randomWinRate, solve, winRate } from './players.ts';
 import { rng, shuffle } from './random.ts';
 import { makeTown, tap } from './rules.ts';
 import type { Color, GameState, Jar, Spot, Town } from './types.ts';
@@ -17,9 +17,12 @@ export interface Level {
 /** Lanterns are at least this far apart as the player sees them, more so on bigger maps. */
 const APART = 0.8;
 /** Phones cannot draw an endless town, so from here on only the layout changes. */
-const MOST_HOUSES = 60;
+const MOST_HOUSES = 80;
+const MOST_LIGHTS = 130;
 /** With no more groups waiting than this, a level can still earn three paws. */
 const TIDY = 2;
+/** How much one winning tapping pattern counts against a level, next to the share of random games won. */
+const PATTERN_COST = 0.05;
 /** The scenery changes every few levels. */
 const PER_SEASON = 5;
 const SEASONS: Season[] = ['summer', 'autumn', 'winter', 'spring'];
@@ -28,18 +31,19 @@ const SEASONS: Season[] = ['summer', 'autumn', 'winter', 'spring'];
 export function targets(number: number): { random: [number, number]; careful: [number, number] } {
   if (number <= 2) return { random: [0.9, 1], careful: [0.95, 1] };
   const most = Math.max(0.05, 0.62 * Math.exp(-(number - 3) / 6));
-  return { random: [0, most], careful: [Math.max(0.5, 0.97 - number * 0.02), Math.max(0.85, 1.1 - number * 0.02)] };
+  return { random: [0, most], careful: [Math.max(0.55, 0.78 - number * 0.01), Math.max(0.85, 1.1 - number * 0.02)] };
 }
 
 /** What a level is made of. */
 export function shape(number: number): { colors: number; lights: number; cells: number; houses: number; jar: [number, number] } {
-  const colors = number <= 2 ? number : number === 3 ? 3 : number <= 7 ? 4 : 5;
+  const colors = number <= 2 ? number : number === 3 ? 4 : number <= 5 ? 5 : 6;
   // Every level adds a house, and the map grows to make room for it.
   const houses = Math.min(MOST_HOUSES, number + 2);
   let cells = 4;
   while (houses > (cells * cells - cells - 1) * 0.42) cells++;
-  const lights = Math.min(84, number <= 2 ? 6 + number * 3 : 15 + Math.round(number * 2));
-  const jar: [number, number] = number <= 2 ? [2, 3] : number <= 6 ? [1, 2] : number <= 12 ? [1, 3] : number <= 20 ? [2, 3] : number <= 32 ? [2, 5] : [2, 6];
+  const lights = Math.min(MOST_LIGHTS, number <= 2 ? 6 + number * 3 : 27 + Math.round(number * 1.6));
+  // Fewer than about 20 jars leave too little to plan, and then any way of tapping wins.
+  const jar: [number, number] = number <= 2 ? [2, 3] : number <= 9 ? [1, 2] : number <= 20 ? [1, 3] : number <= 45 ? [2, 4] : [2, 5];
   return { colors, lights, cells, houses, jar };
 }
 
@@ -104,7 +108,7 @@ function bottle(town: Town, [min, max]: [number, number], random: () => number):
   for (const [color, total] of totals) {
     for (let left = total; left > 0; ) {
       let count = Math.min(left, min + Math.floor(random() * (max - min + 1)));
-      if (left - count === 1 && count < max) count = left; // no lonely last firefly
+      if (left - count === 1 && count < max && max > 2) count = left; // no lonely last firefly
       jars.push({ color, count });
       left -= count;
     }
@@ -140,11 +144,13 @@ function spreadOut(village: Village, lights: number): Village['lanterns'] {
   return best.slice(0, lights).map((i) => sorted[i]);
 }
 
+const season = (number: number): Season => SEASONS[Math.floor((number - 1) / PER_SEASON) % SEASONS.length];
+
 /** One town for a level, and its jars in no special order. */
 function draft(number: number, variant: number): { level: Omit<Level, 'columns'>; jars: Jar[] } {
   const { colors, lights, cells, houses, jar } = shape(number);
   const seed = number * 1000 + variant;
-  const village = makeVillage(seed, cells, houses, SEASONS[Math.floor((number - 1) / PER_SEASON) % SEASONS.length]);
+  const village = makeVillage(seed, cells, houses, season(number));
   const random = rng(seed * 31 + 7);
   const near = spreadOut(village, lights);
   const spots: Spot[] = near.map((l, id) => ({ id, color: 0, kind: l.kind, x: l.x, y: l.y, z: l.z, neighbors: [] }));
@@ -165,15 +171,19 @@ const read = (order: string): number[] => [...order].map((c) => c.charCodeAt(0) 
 
 const far = (l: { x: number; z: number }, v: Village): number => Math.hypot(l.x - v.start.x, l.z - v.start.z);
 
+/** How many tapping patterns win. From level 3 on, none may. */
+const banned = (number: number, town: Town, columns: Jar[][]): number => (number <= 2 ? 0 : patternWins(town, columns).length);
+
 /**
  * Finds a town and a stack of jars that is fair and hard enough. It starts from a random stack and keeps swapping two jars
  * whenever that makes guessing work less often, as long as a player who plans can still earn three paws.
+ * From the third level on, no fixed tapping pattern may win, such as emptying one pile after another.
  */
-export function search(number: number, towns = 6, swaps = 260, games = 120): [number, string] {
+export function search(number: number, towns = 6, swaps = 400, games = 120): [number, string] {
   const goal = targets(number);
   let best: { pick: [number, string]; rate: number } | null = null;
   for (let variant = 0; variant < towns || !best; variant++) {
-    if (variant >= 60) throw new Error(`No fair town found for level ${number}`);
+    if (variant >= 200) throw new Error(`No fair town found for level ${number}`);
     const { level: base, jars } = draft(number, variant);
     if (base.town.spots.length < shape(number).lights * 0.85 || new Set(base.town.spots.map((s) => s.color)).size < shape(number).colors) continue;
     const random = rng(number * 977 + variant);
@@ -186,19 +196,24 @@ export function search(number: number, towns = 6, swaps = 260, games = 120): [nu
     if (!fair(order)) continue;
     // Other games are played at the end, so an order cannot win by luck.
     let rate = randomWinRate(base.town, stack(jars, order), games, 1);
-    for (let i = 0; i < swaps && rate > goal.random[1] * 0.75; i++) {
+    let patterns = banned(number, base.town, stack(jars, order));
+    for (let i = 0; i < swaps && (rate > goal.random[1] * 0.75 || patterns > 0); i++) {
       const next = [...order];
       for (let k = 0; k < 1 + Math.floor(random() * 2); k++) {
         const a = Math.floor(random() * next.length);
         const b = Math.floor(random() * next.length);
         [next[a], next[b]] = [next[b], next[a]];
       }
-      const tried = randomWinRate(base.town, stack(jars, next), games, 1);
-      if (tried > rate || !fair(next)) continue;
+      const columns = stack(jars, next);
+      const tried = randomWinRate(base.town, columns, games, 1);
+      const left = banned(number, base.town, columns);
+      if (tried + left * PATTERN_COST > rate + patterns * PATTERN_COST || !fair(next)) continue;
       order = next;
       rate = tried;
+      patterns = left;
     }
     const checked = randomWinRate(base.town, stack(jars, order), games * 4, 2);
+    if (patterns > 0) continue;
     if (!best || (goal.random[0] > 0 ? checked > best.rate : checked < best.rate)) best = { pick: [variant, write(order)], rate: checked };
     if (best.rate >= goal.random[0] && best.rate <= goal.random[1]) break;
   }
@@ -207,15 +222,38 @@ export function search(number: number, towns = 6, swaps = 260, games = 120): [nu
 
 const made = new Map<number, Level>();
 
-/** Builds a level. The search for a good town was done ahead of time for the listed levels, and is short for the rest. */
+/** Past the prepared levels, those from here on come back with other colors, another season and the piles in another order. */
+const AGAIN_FROM = 100;
+
+/** Builds a level. The search for a good town was done ahead of time by tools/find-levels.ts. */
 export function level(number: number): Level {
   const known = made.get(number);
   if (known) return known;
-  const [variant, order] = VARIANTS[number - 1] ?? search(number, 1, 12, 30);
-  const { level: base, jars } = draft(number, variant);
-  const built = { ...base, columns: stack(jars, read(order)) };
+  const built = number <= VARIANTS.length ? prepared(number) : again(number);
   made.set(number, built);
   return built;
+}
+
+function prepared(number: number): Level {
+  const [variant, order] = VARIANTS[number - 1];
+  const { level: base, jars } = draft(number, variant);
+  return { ...base, columns: stack(jars, read(order)) };
+}
+
+/** A prepared level that looks different but is exactly as fair. */
+function again(number: number): Level {
+  const span = VARIANTS.length - AGAIN_FROM;
+  const past = number - VARIANTS.length - 1;
+  const { village, town, columns } = level(AGAIN_FROM + 1 + (past % span));
+  const round = Math.floor(past / span) + 1;
+  const { colors } = shape(number);
+  const change = (c: Color): Color => ((c + round) % colors) as Color;
+  return {
+    number,
+    village: { ...village, season: season(number) },
+    town: { ...town, spots: town.spots.map((s) => ({ ...s, color: change(s.color) })) },
+    columns: [0, 1, 2].map((i) => columns[(i + round) % 3].map((j) => ({ ...j, color: change(j.color) }))),
+  };
 }
 
 /** The lanterns that tapping a jar would light, in order. */
