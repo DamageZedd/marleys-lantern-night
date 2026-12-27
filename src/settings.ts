@@ -2,6 +2,7 @@ export type Paws = 0 | 1 | 2 | 3;
 
 export interface Settings {
   muted: boolean;
+  music: boolean;
   reducedMotion: boolean;
   strongSymbols: boolean;
   /** The highest level that is open. */
@@ -14,7 +15,7 @@ export interface Settings {
 
 export const KEY = 'marleys-lantern-night-2';
 
-export const DEFAULTS: Settings = { muted: false, reducedMotion: false, strongSymbols: false, level: 1, paws: {}, seen: [] };
+export const DEFAULTS: Settings = { muted: false, music: true, reducedMotion: false, strongSymbols: false, level: 1, paws: {}, seen: [] };
 
 export function loadSettings(store: Pick<Storage, 'getItem'> | null): Settings {
   let saved: Partial<Record<keyof Settings, unknown>> = {};
@@ -33,6 +34,7 @@ export function loadSettings(store: Pick<Storage, 'getItem'> | null): Settings {
   const level = saved.level;
   return {
     muted: saved.muted === true,
+    music: saved.music !== false,
     reducedMotion: saved.reducedMotion === true,
     strongSymbols: saved.strongSymbols === true,
     level: typeof level === 'number' && Number.isInteger(level) && level > 0 ? level : 1,

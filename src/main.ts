@@ -2,6 +2,7 @@ import './style.css';
 import { App } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { Vector3 } from 'three';
+import { Music } from './audio/music.ts';
 import { Sound } from './audio/sound.ts';
 import { level as build, preview } from './game/levels.ts';
 import type { Level } from './game/levels.ts';
@@ -44,6 +45,7 @@ async function start(): Promise<void> {
   const jars = new JarsView(scene, models);
   const flies = new Fireflies(scene, models, stage.camera);
   const sound = new Sound();
+  const music = new Music();
 
   const store = storage();
   let settings: Settings = loadSettings(store);
@@ -85,6 +87,8 @@ async function start(): Promise<void> {
 
   function applySettings(): void {
     sound.setMuted(settings.muted);
+    sound.setHum(!settings.music);
+    music.setOn(settings.music);
     stage.reducedMotion = settings.reducedMotion;
     flies.reducedMotion = settings.reducedMotion;
     village.setStrongSymbols(settings.strongSymbols);
@@ -130,6 +134,7 @@ async function start(): Promise<void> {
     switch (event.type) {
       case 'pour':
         sound.clink();
+        music.dip(350);
         vibrate(18);
         flies.sparkle(jars.mouth(event.column, point), event.jar.color, 16);
         stage.shake();
@@ -139,6 +144,7 @@ async function start(): Promise<void> {
         village.setLit(event.spot);
         flies.sparkle(village.spotPosition(event.spot, point), current.town.spots[event.spot].color, 5, 0.6);
         sound.land(landings++, event.chain);
+        music.dip(450);
         if (event.from !== 'jar') {
           const from = event.from;
           showWaiting(waiting.map((g) => (g.slot === from ? { ...g, count: g.count - 1 } : g)).filter((g) => g.count > 0));
@@ -177,6 +183,7 @@ async function start(): Promise<void> {
     cast.ask('happy');
     flies.celebrate();
     sound.win();
+    music.dip(6500);
     vibrate([30, 60, 30, 60, 80]);
     later(1100, () => ui!.win(earned, current.number));
     // Get the next town ready while the player celebrates.
@@ -190,6 +197,7 @@ async function start(): Promise<void> {
     village.goDark(DARK_MS);
     cast.ask('yawn');
     sound.lose();
+    music.dip(2000);
     vibrate(120);
     later(DARK_MS, () => ui!.lose(current.number, left));
   }
@@ -286,11 +294,15 @@ async function start(): Promise<void> {
       if (state.status !== 'playing' || waiting.some((g) => g.slot === TAIL_SLOT)) return;
       cast.ask('pet');
       sound.purr();
+      music.dip(1100);
       vibrate([20, 30, 20, 30, 20]);
     } else if (hit === 'kaitlyn') {
       if (state.status === 'playing') cast.ask('wow');
     } else if (hit && typeof hit === 'object') pour(hit.column);
   };
+  // Phones count the end of a tap, not its start, as permission to play music.
+  for (const tap of ['pointerdown', 'pointerup', 'click']) document.addEventListener(tap, () => music.unlock());
+  document.addEventListener('visibilitychange', () => music.setAway(document.hidden));
   document.addEventListener('pointerdown', () => sound.unlock());
   if (Capacitor.isNativePlatform()) {
     // The phone's back button closes the menu first, then leaves the game.

@@ -38,9 +38,10 @@ def melt(w, times):
     global C
     for _ in range(times): t_ = np.stack([np.bincount(E[:, 0], C[E[:, 1], a], n) + np.bincount(E[:, 1], C[E[:, 0], a], n) for a in range(3)], 1) / deg[:, None]; C = C + (t_ - C) * (w * .6)[:, None]
 zone = lambda at, r: np.exp(-(((C - np.array(at)) / np.array(r)) ** 2).sum(1)) * (C[:, 1] < -.09)
-nose = np.exp(-(((C - (0, -.150, 1.418)) / (.03, .035, .028)) ** 2).sum(1)); C[:, 0] *= 1 - .47 * nose
+nose = np.exp(-(((C - (0, -.150, 1.418)) / (.03, .035, .028)) ** 2).sum(1)); C[:, 0] *= 1 - .27 * nose
 melt(np.clip(zone((0, -.145, 1.445), (.022, .04, .024)) * 1.3, 0, 1), 26); melt(np.clip(zone((0, -.155, 1.416), (.017, .03, .014)) * 1.2, 0, 1), 5)
-C += bump(C, (0, -.150, 1.4185), (.0115, .03, .0110), (0, -.0130, .0040), False) + bump(C, (0, -.140, 1.444), (.012, .03, .016), (0, -.0030, 0), False) + bump(C, (.0125, -.138, 1.4110), .0060, (.0004, -.0040, .0010)) + bump(C, (.020, -.135, 1.411), .008, (-.0030, .001, 0))
+C += bump(C, (0, -.150, 1.4180), (.0135, .03, .0125), (0, -.0150, .0036), False) + bump(C, (0, -.140, 1.444), (.012, .03, .016), (0, -.0030, 0), False) + bump(C, (.0165, -.136, 1.4120), (.0065, .02, .0070), (.0010, -.0046, .0010))
+melt(np.clip(zone((0, -.160, 1.4120), (.020, .03, .012)) * 1.1, 0, 1), 3); C += bump(C, (0, -.160, 1.4185), (.0070, .03, .0075), (0, -.0036, .0004), False)
 C += zone((0, -.150, 1.383), (.034, .03, .020))[:, None] * np.array((0, .0045, 0))
 # round, full cheeks and a small soft chin
 C += (bump(C, (.058, -.095, 1.385), .034, (.0065, -.0065, 0)) + bump(C, (.050, -.080, 1.350), .028, (.0060, -.001, .0005)) + bump(C, (0, -.135, 1.336), (.020, .03, .014), (0, -.0030, .0010), False)) * head[:, None]
@@ -92,7 +93,7 @@ SKIN, WARM, LIP, DARK = srgb('#f2bd9c'), srgb('#ea8f78'), srgb('#d67c6e'), srgb(
 tint = np.tile(SKIN, (n, 1)); mix = lambda w, c: tint * (1 - w[:, None]) + c * w[:, None]
 near = lambda at, r: sum(np.exp(-(((C - np.array(at) * (s, 1, 1)) / r) ** 2).sum(1)) for s in (1, -1))
 tint = mix(np.clip(near((.060, -.105, 1.408), .032) * .55 + near((0, -.165, 1.418), .017) * .20 + near((.05, -.115, 1.488), .017) * .26 + near((.1, 0, 1.44), .03) * .35, 0, .8), WARM)
-tint = tint * (1 - np.clip(near((.0085, -.146, 1.4055), (.0050, .012, .0036)) * .32 + near((.0215, -.128, 1.412), .006) * .22, 0, .6)[:, None] * np.array((.55, .8, .85)))  # nostrils and the crease beside them
+tint = tint * (1 - np.clip(near((.0085, -.146, 1.4055), (.0050, .012, .0036)) * .32 + near((.0245, -.128, 1.412), .006) * .26 + near((0, -.158, 1.4035), (.011, .02, .0045)) * .16, 0, .6)[:, None] * np.array((.55, .8, .85)))  # nostrils and the crease beside them
 ring_ = np.full(n, 99); ring_[rim_low | rim_up] = 0
 for k in range(1, 7):
     t = np.minimum.reduce([np.full(n, 99)]); a, b = E[:, 0], E[:, 1]; hit = (ring_[a] == k - 1) & (ring_[b] > k); ring_[b[hit]] = k; hit = (ring_[b] == k - 1) & (ring_[a] > k); ring_[a[hit]] = k

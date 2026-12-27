@@ -13,7 +13,7 @@ export function noteFor(landing: number, chain: number): number {
   return MIDDLE_C * 2 ** ((STEPS[landing % STEPS.length] + octave) / 12);
 }
 
-/** All sound is made here. There are no audio files. */
+/** All sound effects are made here. Only the music comes from files. */
 export class Sound {
   private context: AudioContext | null = null;
   private out: GainNode | null = null;
@@ -21,6 +21,9 @@ export class Sound {
   private tune: GainNode | null = null;
   private voices = 0;
   private muted = false;
+  /** The soft room hum only fills the silence when there is no music. */
+  private humming = true;
+  private tense = false;
 
   constructor() {
     if (typeof document === 'undefined') return;
@@ -43,6 +46,11 @@ export class Sound {
   setMuted(muted: boolean): void {
     this.muted = muted;
     if (this.context && this.out) this.out.gain.setTargetAtTime(muted ? 0 : 0.5, this.context.currentTime, 0.03);
+  }
+
+  setHum(on: boolean): void {
+    this.humming = on;
+    if (this.context && this.hum) this.hum.gain.setTargetAtTime(this.humLoudness(), this.context.currentTime, 0.4);
   }
 
   land(landing: number, chain: number): void {
@@ -85,7 +93,8 @@ export class Sound {
 
   /** The room goes quiet while Marley's tail is full. */
   tension(on: boolean): void {
-    if (this.context && this.hum) this.hum.gain.setTargetAtTime(on ? 0.006 : 0.03, this.context.currentTime, 0.4);
+    this.tense = on;
+    this.setHum(this.humming);
   }
 
   /** Plays the lullaby on its own channel, so landing notes cannot crowd it out. */
@@ -115,13 +124,18 @@ export class Sound {
     [7, 4, 0].forEach((step, i) => this.bell((MIDDLE_C / 2) * 2 ** (step / 12), 0.26, i * 0.34, 1.3));
   }
 
+  private humLoudness(): number {
+    if (!this.humming) return 0;
+    return this.tense ? 0.006 : 0.03;
+  }
+
   private build(): void {
     const context = new AudioContext();
     const out = context.createGain();
     out.gain.value = this.muted ? 0 : 0.5;
     out.connect(context.destination);
     const hum = context.createGain();
-    hum.gain.value = 0.03;
+    hum.gain.value = this.humLoudness();
     hum.connect(out);
     for (const hz of [MIDDLE_C / 4, (MIDDLE_C / 4) * 1.5, MIDDLE_C / 2]) {
       const drone = context.createOscillator();

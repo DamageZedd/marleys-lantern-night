@@ -45,6 +45,7 @@ export class Ui {
     find('gear').onclick = () => this.openMenu(true);
     find('close').onclick = () => this.openMenu(false);
     find<HTMLInputElement>('sound').onchange = (e) => actions.change({ muted: !(e.target as HTMLInputElement).checked });
+    find<HTMLInputElement>('music').onchange = (e) => actions.change({ music: (e.target as HTMLInputElement).checked });
     find<HTMLInputElement>('calm').onchange = (e) => actions.change({ reducedMotion: (e.target as HTMLInputElement).checked });
     find<HTMLInputElement>('symbols').onchange = (e) => actions.change({ strongSymbols: (e.target as HTMLInputElement).checked });
   }
@@ -75,6 +76,7 @@ export class Ui {
   settings(settings: Settings, level: number, season: string): void {
     document.body.classList.toggle('calm', settings.reducedMotion);
     find<HTMLInputElement>('sound').checked = !settings.muted;
+    find<HTMLInputElement>('music').checked = settings.music;
     find<HTMLInputElement>('calm').checked = settings.reducedMotion;
     find<HTMLInputElement>('symbols').checked = settings.strongSymbols;
     find('level-name').textContent = `Level ${level}`;

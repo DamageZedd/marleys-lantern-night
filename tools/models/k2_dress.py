@@ -47,22 +47,46 @@ def crown(s, back, lift):
             if h is not None: k = (1 - back / .26) ** 1.1 * smooth((1.02 - u) / .40); q = q * (1 - k) + np.array(h) * k
         over.append(out_of_head(q, .007 + lift * (.35 + .65 * u) + .021 * math.sin(min(1, u ** 1.25) * math.pi) ** 1.2 + .012 * u ** 1.5))
     return over
-def curl(s, back, lift, length, amp, turns, phase, width, thick, sides=8, seg=38, wide=1.0, tip=.20, shade=None):
-    """One lock: smooth over the crown, then a spring around a core line that falls over the shoulder."""
-    lift += rng.uniform(0, .0045); pts = crown(s, back, lift); e = pts[-1]; out = np.array((e[0] * 1.15, e[1], 0)); out /= np.linalg.norm(out) + 1e-9; along = np.array((-out[1], out[0], 0)) * s; n_ = 40
+import os
+exec(compile(open('C:/ModelLab/build/hang.py').read(), 'hang', 'exec'), globals())
+BUNCH = [(s, b) for s in (1, -1) for b in (0, .055, .11, .17, .235, .305, .38, .46, .55, .65, .76, .88, 1)]
+LONG = [.335 + .020 * math.sin(i * 2.3) - .02 * b for i, (s, b) in enumerate(BUNCH)]
+ROOTS = [pose(crown(s, b, .004)[-1]) for s, b in BUNCH]
+import hashlib
+FRONT_ = [1 if b < .40 else (.1 if b < .5 else -1) for s, b in BUNCH]
+key = hashlib.md5((open('C:/ModelLab/build/hang.py').read() + repr(np.round(ROOTS, 4).tolist()) + repr(LONG) + repr(FRONT_)).encode()).hexdigest()[:10]; keep_ = 'C:/ModelLab/build/strand_' + key + '.npy'
+if not os.path.exists(keep_): np.save(keep_, settle(ROOTS, LONG, FRONT_))
+STRAND = np.load(keep_)
+print('settled; lowest', STRAND[..., 2].min().round(3))
+def curl(s, back, lift, length, amp, turns, phase, width, thick, sides=8, seg=36, tip=.20, shade=None, fan=0, stray=0):
+    """One lock: smooth over the crown, then waves around the nearest settled strand."""
+    lift += rng.uniform(0, .0045); pts = crown(s, back, -.002 if sides == 3 else lift); g = min(range(len(BUNCH)), key=lambda k: abs(BUNCH[k][1] - back) + 9 * (BUNCH[k][0] != s)); core = STRAND[g]; e = pose(pts[-1]); apart_ = e - core[0]; n_ = 40; hang = []
+    f_ = np.array((e[0] * 1.15, e[1], 0)); f_ /= np.linalg.norm(f_)
     for i in range(1, n_ + 1):
-        v = i / n_; front = max(0, 1 - back / .55); body = (.066 + .018 * front) * math.sin(min(1, v * 1.35) * math.pi / 2) - (.026 + .070 * front) * v ** 2.2
-        q = e + out * body + np.array((0, -.118 * front * smooth(v * 1.35), -length * v)); a = amp * smooth((v + .10) * 4) * (1 - .15 * v) * wide; w = 6.2832 * turns * v ** .92 + phase
-        sideways = abs(out[0]) ** 1.5; q = q + along * a * (1 - .55 * sideways) * math.sin(w) + out * a * (.50 + .55 * sideways) * math.cos(w)   # the waves swing where the player sees them
-        if q[2] > 1.29 and q[1] < -.015: q[0] = s * max(abs(q[0]), .104 + .06 * max(0, 1.42 - q[2]))   # keep the face clear
-        pts.append(out_of_head(q, .006 + lift) if q[2] > 1.36 else out_of_body(q, .012 + lift))
-    lock(pts, width, thick, rng.uniform(.15, .95) if shade is None else shade, seg=seg, sides=sides, tip=tip, swell_=.55, root=.75 if sides == 8 else -.35)
+        v = i / n_; x = v * (len(core) - 1) * min(1, length / LONG[g]); k = min(len(core) - 2, int(x)); q = core[k] + (core[k + 1] - core[k]) * (x - k); T = core[min(k + 2, len(core) - 1)] - core[max(0, k - 1)]; T = T / np.linalg.norm(T)
+        h, nn, _, d = BODY.find_nearest(Vector(q), .2); o_ = f_ + (np.array(nn) * 1.5 if h is not None else 0); o_ -= T * (o_ @ T); o_ /= np.linalg.norm(o_) + 1e-9; a_ = np.cross(T, o_) * s
+        a = amp * smooth((v + .06) * 3.5) * (1 - .12 * v); w = 6.2832 * turns * v ** .95 + phase + fan * v ** 2
+        q = q + apart_ * (1 - smooth(v * 1.3)) + a_ * a * math.sin(w) + o_ * (a * .70 * math.cos(w) + lift * .8 + stray * v ** 1.6)
+        hang.append(q)
+    H_ = np.array(hang); M_ = np.array([push(q, .004 + thick) for q in H_]) - H_
+    for _ in range(3): M_[1:-1] = .25 * M_[:-2] + .5 * M_[1:-1] + .25 * M_[2:]
+    pts += [out_of_head(p, .006 + lift) if p[2] > 1.40 else p for p in (unpose(q) for q in H_ + M_)]
+    lock(pts, width, thick, rng.uniform(.15, .95) if shade is None else shade, seg=seg, sides=sides, tip=tip, swell_=.60, root=.75 if sides == 8 else -.35)
+for g, (s, b) in enumerate(BUNCH):
+    L_ = LONG[g]; ph = (g % 13) * .75 + (0 if s > 0 else 1.7); tn = 2.7 + .25 * math.sin(g * 1.9); am = .0235; sh = rng.uniform(.2, .8)
+    curl(s, b, .000, L_ * .93, am, tn, ph, .021, .0120, shade=.25 + sh * .4)
+    for k, (dl, dp) in enumerate(((.006, .16), (.009, -.22), (.012, .40), (.014, -.55))):
+        if b < .7 or k % 2: curl(s, min(1, max(0, b + (k - 1.5) * .018)), dl, L_ * rng.uniform(.93, 1), am * rng.uniform(1, 1.35), tn, ph + dp, .0115, .0072, 6, tip=.22, shade=sh + rng.uniform(-.35, .4), fan=(k - 1.5) * .5)
+    curl(s, min(1, max(0, b + rng.uniform(-.03, .03))), .015, L_ * rng.uniform(.85, 1), am * 1.4, tn + rng.uniform(-.2, .3), ph + rng.uniform(-.9, 1.3), .0045, .0036, 5, tip=.1)
+# fine loose hairs, mostly around the outline, so the shape has a soft edge
+main_rng, rng = rng, np.random.default_rng(11)
 for s in (1, -1):
-    for g, b in enumerate((0, .055, .11, .17, .235, .305, .38, .46, .55, .65, .76, .88, 1)):
-        L_ = .335 + .022 * math.sin(g * 2.3 + s) - .03 * b; ph = g * .55 + (0 if s > 0 else 1.7); tn = 3.1 + .25 * math.sin(g * 1.9); am = .0310 - .006 * b; sh = rng.uniform(.2, .8)
-        curl(s, b, .000, L_ - .015, am, tn, ph, .026, .0150, shade=.25 + sh * .4)                                        # the heart of the curl
-        for k, (dl, dp, w_) in enumerate(((.007, .16, 1.10), (.011, -.22, 1.20), (.015, .40, 1.28), (.018, -.55, 1.35))): curl(s, min(1, max(0, b + (k - 1.5) * .018)), dl, L_ + rng.uniform(-.02, .02), am, tn, ph + dp, .0145, .0085, 7, 38, w_ * .9, shade=sh + rng.uniform(-.1, .2))
-        for k in range(1): curl(s, min(1, max(0, b + rng.uniform(-.04, .04))), .019, L_ + rng.uniform(-.05, .015), am, tn + rng.uniform(-.2, .3), ph + rng.uniform(-.9, 1.3), .0055, .0042, 5, 36, 1.35, .05)   # loose strands
+    for i in range(24):
+        b = rng.uniform(0, .8); curl(s, b, .014, LONG[0] * rng.uniform(.7, .98), .022, 2.4 + rng.uniform(-.4, .5), b * 9 + rng.uniform(-.8, .8), .0012, .0012, 3, tip=.3, shade=rng.uniform(.5, 1), stray=rng.uniform(.002, .018))
+    for i in range(12):   # short ones that lift off the crown
+        c_ = np.array(crown(s, rng.uniform(.03, .8), .024)); a_, z_ = sorted(rng.uniform(.0, 1, 2)); z_ = max(z_, a_ + .35); u_ = np.linspace(a_, min(1, z_), 14); m_ = np.stack([np.interp(u_, np.linspace(0, 1, len(c_)), c_[:, k]) for k in range(3)], 1); o_ = m_ - head; o_ /= np.linalg.norm(o_, axis=1, keepdims=True)
+        lock(m_ + o_ * (rng.uniform(.004, .013) * np.linspace(0, 1, 14) ** 1.5)[:, None], .0011, .0011, rng.uniform(.5, 1), seg=14, sides=3, tip=.3)
+rng = main_rng
 hair = add('Kf_hair', VS, FC, np.array(CC), .42)
 uvl = hair.data.uv_layers.new(name='UVMap'); lv_ = np.empty(len(hair.data.loops), int); hair.data.loops.foreach_get('vertex_index', lv_); uvl.data.foreach_set('uv', np.array(UV, np.float32)[lv_].ravel())
 # a cap under the locks so the scalp never shows
@@ -84,7 +108,7 @@ def shell(name, keep, gap, color, rough, steps=0, shade=None, edge_steps=0, snap
     for _ in range(steps):
         t = np.zeros_like(V); np.add.at(t, e[:, 0], V[e[:, 1]]); np.add.at(t, e[:, 1], V[e[:, 0]]); V[~onrim] = (.5 * V + .5 * t / d)[~onrim]
     o = add(name, V, F, color if shade is None else shade(V, color), rough); return o
-shell('Kf_haircap', cap, .006, DEEP * 1.3, .6)
+shell('Kf_haircap', cap, .006, HAIR * .85, .6)
 # --- black tank top with a scooped neck, dark jeans, white sneakers
 X, Y, Z = C.T; ax = np.abs(X)
 NW, NH, NT = .0795, .100, 1.295  # the neckline: a round scoop

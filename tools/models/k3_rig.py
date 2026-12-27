@@ -63,7 +63,7 @@ for o in parts:
     for v in m.vertices:
         if kind.startswith('eye'): o.vertex_groups[kind[:4]].add([v.index], 1, 'REPLACE'); continue
         if kind.startswith(('hair', 'brow', 'lash', 'teeth', 'tongue', 'ring', 'mouth')):
-            t = min(1, max(0, (1.33 - v.co.z) / .16)) * .45 if kind == 'hair' else 0; o.vertex_groups['head'].add([v.index], 1 - t, 'REPLACE')
+            t = min(1, max(0, (1.33 - v.co.z) / .16)) * .60 if kind == 'hair' else 0; o.vertex_groups['head'].add([v.index], 1 - t, 'REPLACE')
             if t: o.vertex_groups['chest'].add([v.index], t, 'REPLACE')
             continue
         near = kd.find_n(v.co, 3); ws = sum(W[i] / (d + 1e-4) for _, i, d in near); ws /= ws.sum(); top = np.argsort(-ws)[:4]
@@ -116,6 +116,7 @@ def face(n):
 bpy.app.driver_namespace['face_set'] = face
 print('rigged', len(body.data.vertices), 'points', len(body.data.polygons), 'faces', [m.name for m in body.data.materials])
 
+exec(compile(open('C:/ModelLab/build/haircheck.py').read(), 'hc', 'exec')); run(body, rig, S)
 rig.animation_data.action = None
 for a in ('rest', 'clapA', 'clapB', 'worry'):
     t = rig.animation_data.nla_tracks.new(); t.name = a; act = bpy.data.actions['K_' + a]; st = t.strips.new(a, 1, act); st.name = a; t.mute = False
