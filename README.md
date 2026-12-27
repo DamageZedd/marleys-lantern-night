@@ -13,6 +13,13 @@ A cozy one-tap puzzle game for Android. Marley the cat knocks over jars of firef
 - Pinch to zoom in on the village. Drag to look around, and tap Whole map to go back. The season changes every five levels.
 - Paws: 1 for finishing, 2 for never using the tail, 3 for never having more than two groups waiting.
 
+- Light starts at the golden lantern in the middle and spreads outward. Shining lanterns can be lit next.
+- Winning earns coins. A gift box costs 30 and holds a random hat, collar, outfit or pair of shoes for Marley, out of 400. Doubles sell for 15.
+
+## Install
+
+Download the `.apk` file from the newest release on an Android phone and open it. Android asks once to allow installing apps from the browser.
+
 ## Commands
 
 | Command | What it does |
