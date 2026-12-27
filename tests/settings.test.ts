@@ -54,7 +54,7 @@ test('coins and clothes load back, and damaged ones are dropped', () => {
 });
 
 test('players who were here before coins get some for the levels they won', () => {
-  expect(loadSettings({ getItem: () => '{"level":4}' }).closet.coins).toBe(45);
+  expect(loadSettings({ getItem: () => '{"level":4}' }).closet.coins).toBe(30);
   expect(loadSettings({ getItem: () => '{"level":500}' }).closet.coins).toBe(200);
   expect(loadSettings(null).closet.coins).toBe(0);
 });

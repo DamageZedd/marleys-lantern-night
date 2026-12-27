@@ -79,7 +79,7 @@ export class Cast {
       look.roughness = 0.5;
       look.envMapIntensity = 1.1;
       // Black fur needs a soft edge of light to stand out at night.
-      glowSoftly(look, '#8fa2ea', 1.2, 0.6, look.name === 'M_face');
+      glowSoftly(look, '#8fa2ea', look.name === 'M_face' ? 0.45 : 1.2, 0.6, look.name === 'M_face');
     }
     this.dresser = new Dresser(marley);
     const contact = new Mesh(new PlaneGeometry(1.5, 1.9).rotateX(-Math.PI / 2), new MeshBasicMaterial({ map: glowTexture(), color: '#140703', transparent: true, depthWrite: false }));
@@ -344,6 +344,16 @@ function glowSoftly(look: MeshStandardMaterial, edge: string, strength: number, 
   look.onBeforeCompile = (shader) => {
     // The face picture melts into plain black fur where the head turns away.
     if (fades) shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', 'diffuseColor.rgb = mix(vec3(0.0150, 0.0143, 0.0136), diffuseColor.rgb, vColor.r);');
+    if (fades) {
+      // Wet, glassy eyes: they catch every light in the room, and glow a little by themselves.
+      shader.vertexShader = shader.vertexShader.replace('void main() {', 'varying vec3 vFace;\nvoid main() {').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFace = position;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('void main() {', 'varying vec3 vFace;\nvoid main() {')
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+          float wet = step(0.5, vFace.z) * (1.0 - smoothstep(0.058, 0.070, distance(vec2(abs(vFace.x), vFace.y), vec2(0.135, 1.236))));
+          roughnessFactor = mix(roughnessFactor, 0.05, wet);`)
+        .replace('#include <opaque_fragment>', 'outgoingLight += diffuseColor.rgb * wet * 0.45;\n#include <opaque_fragment>');
+    }
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <opaque_fragment>',
       `float side = pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 3.0);

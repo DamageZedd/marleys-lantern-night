@@ -110,13 +110,15 @@ export class Fur {
           shader.fragmentShader = shader.fragmentShader
             .replace('void main() {', 'uniform highp sampler3D grain; uniform float height; varying vec3 vRest; varying float vFluff;\nvoid main() {')
             .replace('#include <color_fragment>', `${face ? 'diffuseColor.rgb = mix(vec3(0.0150, 0.0143, 0.0136), diffuseColor.rgb, vColor.r);' : '#include <color_fragment>'}
-              float hair = texture(grain, vRest * 4.3).r;
+              // Stretched along the body, so every hair reads as a fine streak that runs down and back.
+              float hair = texture(grain, vec3(vRest.x * 10.5, vRest.y * 3.1 + vRest.z * 1.2, vRest.z * 5.2 - vRest.y * 1.4)).r;
               float tuft = texture(grain, vRest * 0.62).r;
               if (vFluff < 0.0025 || hair < mix(0.34, 0.985, pow(height, 0.72)) - 0.10 * tuft) discard;
               // Dark near the skin, lighter at the tips, where the light gets in.
-              diffuseColor.rgb = diffuseColor.rgb * mix(0.45, 1.75, height) + vec3(0.0105, 0.0095, 0.0110) * height * (0.5 + hair);`)
+              float deep = smoothstep(0.004, 0.045, vFluff);
+              diffuseColor.rgb = diffuseColor.rgb * mix(vec3(1.0), vec3(0.80, 0.84, 0.95) * mix(0.42, 1.55, height), deep) + vec3(0.0090, 0.0082, 0.0096) * height * deep * (0.4 + hair);`)
             .replace('#include <opaque_fragment>', `float rim = pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 2.2);
-              outgoingLight += diffuseColor.rgb * 0.55 + vec3(0.115, 0.135, 0.215) * rim * height * height * 0.55;
+              outgoingLight += diffuseColor.rgb * 0.55 + vec3(0.115, 0.135, 0.215) * rim * height * height * (0.18 + 0.37 * smoothstep(0.004, 0.045, vFluff));
               #include <opaque_fragment>`);
         };
         look.customProgramCacheKey = () => `fluff${face}`;

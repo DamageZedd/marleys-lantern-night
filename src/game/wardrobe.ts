@@ -12,14 +12,14 @@ export interface Closet {
   worn: Worn;
 }
 
-export const BOX_PRICE = 40;
+export const BOX_PRICE = 30;
 /** How often each kind turns up while there are still some left to find. */
 const CHANCE: Record<Rarity, number> = { common: 62, rare: 30, golden: 8 };
 
-/** What a win pays. A replay only pays for paws that are new. */
+/** What a win pays: 10 coins, and 5 more for each extra paw. A replay only pays for paws that are new. */
 export function coinsFor(paws: Paws, before: Paws): number {
   if (paws === 0) return 0;
-  return before === 0 ? 10 + paws * 10 : Math.max(0, paws - before) * 10;
+  return before === 0 ? 5 + paws * 5 : Math.max(0, paws - before) * 5;
 }
 
 /** Buys one gift box. It always holds something new. Returns null without enough coins, or when nothing is left to find. */
@@ -49,7 +49,7 @@ export function takeOff(closet: Closet, slot: Slot): Closet {
 
 /** Reads a saved closet and drops anything that is damaged. `level` pays players who were here before there were coins. */
 export function readCloset(saved: unknown, level: number): Closet {
-  if (!saved || typeof saved !== 'object') return { coins: saved === undefined ? Math.min(200, (level - 1) * 15) : 0, owned: [], worn: NOTHING };
+  if (!saved || typeof saved !== 'object') return { coins: saved === undefined ? Math.min(200, (level - 1) * 10) : 0, owned: [], worn: NOTHING };
   const { coins, owned, worn } = saved as Record<string, unknown>;
   const mine = Array.isArray(owned) ? [...new Set(owned.filter((id): id is string => typeof id === 'string' && BY_ID.has(id)))] : [];
   const on = { ...NOTHING };

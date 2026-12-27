@@ -2,6 +2,7 @@ import './style.css';
 import { App } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { Vector3 } from 'three';
+import type { Object3D } from 'three';
 import { Music } from './audio/music.ts';
 import { Sound } from './audio/sound.ts';
 import { level as build, preview } from './game/levels.ts';
@@ -34,7 +35,7 @@ const SEASON = { spring: 'Blossom Season', summer: 'Summer Evening', autumn: 'Ha
 
 /** Where the camera goes for each kind of clothing. Marley sits at HOME, turned a little toward the jars. */
 const LOOK_AT: Record<Slot | 'gift', Focus> = {
-  hat: { at: [HOME.x, 4.3, HOME.z + 0.9], distance: 15, yaw: -0.05, lower: 0.42 },
+  hat: { at: [HOME.x, 4.7, HOME.z + 0.9], distance: 19, yaw: -0.05, lower: 0.42 },
   collar: { at: [HOME.x, 3.3, HOME.z + 0.9], distance: 15, yaw: -0.15, lower: 0.42 },
   outfit: { at: [HOME.x, 2.5, HOME.z + 0.3], distance: 23, yaw: -0.65, lower: 0.42 },
   shoes: { at: [HOME.x, 0.8, HOME.z + 1.2], distance: 13, yaw: -0.2, lower: 0.42 },
@@ -57,12 +58,14 @@ async function start(): Promise<void> {
   const { scene } = stage;
   room(scene, models);
   const cast = new Cast(stage, marley, kaitlyn);
+  const gift = new Gift(scene, { x: HOME.x - 2.6, z: HOME.z + 2.6 });
+  /** The room, Kaitlyn, Marley and the gift box. Everything added after this belongs to the game on the table. */
+  const furniture = new Set(scene.children);
   const village = new TownView(scene, models);
   const jars = new JarsView(scene, models);
   const flies = new Fireflies(scene, models, stage.camera);
   const sound = new Sound();
   const music = new Music();
-  const gift = new Gift(scene, { x: HOME.x - 2.6, z: HOME.z + 2.6 });
 
   const store = storage();
   let settings: Settings = loadSettings(store);
@@ -332,10 +335,20 @@ async function start(): Promise<void> {
     void cast.dresser.wear(closet.worn);
   }
 
+  /** Puts the village, jars and branches away, so nothing stands in front of Marley. */
+  const away: Object3D[] = [];
+  function clearTable(on: boolean): void {
+    if (!on) for (const thing of away.splice(0)) thing.visible = true;
+    else if (away.length === 0) {
+      away.push(...scene.children.filter((thing) => !furniture.has(thing) && thing.visible));
+      for (const thing of away) thing.visible = false;
+    }
+  }
+
   function openWardrobe(buy: boolean): void {
     ui!.stepAside(true);
     dressing.show(true);
-    village.root.visible = false; // It would stand in front of Marley.
+    clearTable(true);
     dressing.opening(false);
     dressing.update(settings.closet);
     stage.setFocus(LOOK_AT[dressing.slot]);
@@ -349,7 +362,7 @@ async function start(): Promise<void> {
     dressing.show(false);
     gift.hide();
     ui!.stepAside(false);
-    village.root.visible = true;
+    clearTable(false);
     ui!.boxes(settings.closet.coins);
     stage.setFocus(null);
   }

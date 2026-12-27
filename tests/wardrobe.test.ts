@@ -16,10 +16,16 @@ test('there are 100 hats, collars, outfits and pairs of shoes, each with a model
 });
 
 test('a first win pays more for more paws, and a replay pays only for new paws', () => {
-  expect([coinsFor(1, 0), coinsFor(2, 0), coinsFor(3, 0)]).toEqual([20, 30, 40]);
-  expect(coinsFor(3, 1)).toBe(20);
+  expect([coinsFor(1, 0), coinsFor(2, 0), coinsFor(3, 0)]).toEqual([10, 15, 20]);
+  expect(coinsFor(3, 1)).toBe(10);
+  expect(coinsFor(3, 2)).toBe(5);
   expect(coinsFor(3, 3)).toBe(0);
   expect(coinsFor(1, 3)).toBe(0);
+});
+
+test('careful play earns a box every two levels, any play at least every three', () => {
+  expect(coinsFor(3, 0) * 2).toBeGreaterThanOrEqual(BOX_PRICE);
+  expect(coinsFor(1, 0) * 3).toBeGreaterThanOrEqual(BOX_PRICE);
 });
 
 test('a box costs coins and cannot be opened without enough', () => {
