@@ -1,5 +1,5 @@
 import { BY_ID, ITEMS } from './catalog.ts';
-import type { Item, Rarity, Slot } from './catalog.ts';
+import type { Item, Slot } from './catalog.ts';
 import type { Paws } from '../settings.ts';
 
 export const SLOTS: Slot[] = ['hat', 'collar', 'outfit', 'shoes'];
@@ -13,26 +13,19 @@ export interface Closet {
 }
 
 export const BOX_PRICE = 30;
-/** How often each kind turns up while there are still some left to find. */
-const CHANCE: Record<Rarity, number> = { common: 62, rare: 30, golden: 8 };
-
 /** What a win pays: 10 coins, and 5 more for each extra paw. A replay only pays for paws that are new. */
 export function coinsFor(paws: Paws, before: Paws): number {
   if (paws === 0) return 0;
   return before === 0 ? 5 + paws * 5 : Math.max(0, paws - before) * 5;
 }
 
-/** Buys one gift box. It always holds something new. Returns null without enough coins, or when nothing is left to find. */
+/** Buys one gift box. It always holds something new, and everything still missing is equally likely. Returns null without enough coins, or when nothing is left to find. */
 export function openBox(closet: Closet, random: () => number = Math.random): { closet: Closet; item: Item } | null {
   if (closet.coins < BOX_PRICE) return null;
   const owned = new Set(closet.owned);
   const left = ITEMS.filter((item) => !owned.has(item.id));
   if (left.length === 0) return null;
-  const kinds = (Object.keys(CHANCE) as Rarity[]).filter((kind) => left.some((item) => item.rarity === kind));
-  let roll = random() * kinds.reduce((sum, kind) => sum + CHANCE[kind], 0);
-  const kind = kinds.find((k) => (roll -= CHANCE[k]) < 0) ?? kinds[kinds.length - 1];
-  const pool = left.filter((item) => item.rarity === kind);
-  const item = pool[Math.min(pool.length - 1, Math.floor(random() * pool.length))];
+  const item = left[Math.min(left.length - 1, Math.floor(random() * left.length))];
   return { item, closet: { ...closet, coins: closet.coins - BOX_PRICE, owned: [...closet.owned, item.id] } };
 }
 

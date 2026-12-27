@@ -67,3 +67,8 @@ test('a new hat replaces the old one, and tapping it again takes it off', () => 
 test('things that are not owned cannot be worn', () => {
   expect(wear(rich(), 'hat_crown').worn).toEqual(NOTHING);
 });
+
+test('boxes are fully random: everything still missing has the same chance', () => {
+  const found = ITEMS.map((_, i) => openBox(rich(), () => (i + 0.5) / ITEMS.length)!.item.id);
+  expect(new Set(found).size).toBe(ITEMS.length);
+});
